@@ -29,10 +29,10 @@ public struct ModelChoice: Codable, Equatable, Sendable {
     public func server() throws -> URL {
         guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)), let host = url.host?.lowercased(),
               let scheme = url.scheme?.lowercased(), url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
-        else { throw BrainError("That server address is not valid.") }
+        else { throw BrainError("That server address is not valid.", code: "ai_bad_address", canRetry: false) }
         let here = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
-        if kind == .local, !here { throw BrainError("A local model must run on this Mac, at localhost.") }
-        guard scheme == "https" || (scheme == "http" && here) else { throw BrainError("The server address must start with https.") }
+        if kind == .local, !here { throw BrainError("A local model must run on this Mac, at localhost.", code: "ai_local_not_here", canRetry: false) }
+        guard scheme == "https" || (scheme == "http" && here) else { throw BrainError("The server address must start with https.", code: "ai_needs_https", canRetry: false) }
         return url
     }
 
@@ -60,13 +60,13 @@ public struct ModelChoice: Codable, Equatable, Sendable {
             let quick = CodexSession(model: model, effort: "medium", folder: folder, apps: apps)
             return (quick, quick, CodexSession(model: strong.isEmpty ? model : strong, effort: "high", folder: folder, apps: apps))
         case .api where isClaudeKey:
-            guard let key, !key.isEmpty else { throw BrainError("Paste your Anthropic API key first.") }
+            guard let key, !key.isEmpty else { throw BrainError("Paste your Anthropic API key first.", code: "ai_no_key", canRetry: false) }
             let pick = model.trimmingCharacters(in: .whitespaces), hard = strong.trimmingCharacters(in: .whitespaces)
             let quick = AnthropicSession(model: pick.isEmpty ? AnthropicSession.quickModel : pick, key: key, strong: false, apps: apps)
             return (quick, quick, AnthropicSession(model: hard.isEmpty ? AnthropicSession.strongModel : hard, key: key, strong: true, apps: apps))
         case .local, .api:
             let url = try server()
-            if model.trimmingCharacters(in: .whitespaces).isEmpty { throw BrainError("Choose a model first.") }
+            if model.trimmingCharacters(in: .whitespaces).isEmpty { throw BrainError("Choose a model first.", code: "ai_no_model", canRetry: false) }
             let quick = ServerSession(url, model: model, key: key, local: kind == .local, apps: apps)
             return (quick, quick, ServerSession(url, model: strong.isEmpty ? model : strong, key: key, local: kind == .local, apps: apps))
         }

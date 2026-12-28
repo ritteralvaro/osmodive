@@ -202,7 +202,9 @@ public class ModelTests
         {
             using var s = new ClaudeSession("m", true, dir, null, exe);
             var r = await Collect(s);
-            Assert.Empty(r.Lines); Assert.Equal("Claude: limit reached", r.Error);
+            Assert.Empty(r.Lines); Assert.StartsWith("Claude: limit reached", r.Error);
+            // A used-up plan says what to do next.
+            Assert.Contains("another AI model", r.Error);
             var text = File.ReadAllText(seen);
             Assert.DoesNotContain("ANTHROPIC_API_KEY", text);
             Assert.Contains("MAX_THINKING_TOKENS=0", text);
