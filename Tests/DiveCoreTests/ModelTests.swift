@@ -381,6 +381,13 @@ private func fakeTool(_ printed: String) throws -> String {
     #expect(Connections.claudeState(try fakeTool("{\"loggedIn\": false}")) == .signedOut)
     // An older Claude Code without auth status works as before.
     #expect(Connections.claudeState(try fakeTool("error: unknown command 'auth'")) == .ready)
+    // The JSON is read as JSON: spacing, a warning line before it and a false value in any layout.
+    #expect(Connections.claudeState(try fakeTool("{\"loggedIn\" : false, \"x\": 1}")) == .signedOut)
+    #expect(Connections.claudeState(try fakeTool("update available\n{\"loggedIn\":true}")) == .ready)
+    #expect(Connections.loggedIn("{\"loggedIn\": false}") == false)
+    #expect(Connections.loggedIn("{\"other\": 1}") == nil)
+    #expect(Connections.loggedIn("") == nil)
+    #expect(Connections.setupScript(.claude)?.contains("did not install") == true)
     #expect(Connections.codexState(nil) == .missing)
     #expect(Connections.codexState(try fakeTool("Logged in using ChatGPT")) == .ready)
     #expect(Connections.codexState(try fakeTool("Logged in using an API key - sk-proj-***")) == .signedOut)

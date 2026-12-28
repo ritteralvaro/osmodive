@@ -118,4 +118,20 @@ public static class SpeechModels
         }
         return string.Join(", ", picked);
     }
+
+    /// <summary>
+    /// A short, fixed name for a speech setup failure that carries only a message (the app's DiveError), for the setup step.
+    /// The exception type alone said nothing: every one of these was "DiveError".
+    /// </summary>
+    public static string FailureKind(string message)
+    {
+        bool Has(string s) => message.Contains(s, StringComparison.OrdinalIgnoreCase);
+        if (Has("free disk space")) return "disk_space";
+        if (Has("library is missing") || Has("Visual C++")) return "runtime_missing";
+        if (Has("wrong size") || Has("damaged") || Has("larger than expected")) return "bad_download";
+        if (Has("missing files")) return "bad_archive";
+        if (Has("Another speech download")) return "busy";
+        if (Has("not set up yet")) return "not_installed";
+        return "other";
+    }
 }
