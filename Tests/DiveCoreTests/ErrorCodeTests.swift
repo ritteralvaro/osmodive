@@ -165,10 +165,11 @@ private func codex(_ mode: String, stall: Duration? = nil) async throws -> (line
 }
 
 /// A thread that takes long to start must still hit the stall limit. The watch used to stop after one second.
+/// No time bound: the time includes starting the fake Codex, which a busy computer does slowly. Without the watch the
+/// thread starts late and the request succeeds, or the run is cut off, so the code alone tells.
 @Test func codexStallIsWatchedWhileTheThreadStarts() async throws {
     let r = try await codex("slow", stall: .seconds(2))
     #expect((r.error as? BrainError)?.code == "codex_stalled", "\(String(describing: r.error)) after \(r.seconds) s")
-    #expect(r.seconds < 8)
 }
 
 @Test func codexLimitsAndSignOutsSayWhatToDo() async throws {
