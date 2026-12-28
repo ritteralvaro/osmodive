@@ -84,10 +84,12 @@ import SwiftUI
         if on { recorder.track("osmodive_settings_changed", ["setting": "analytics", "value": "on"]) }
     }
 
-    static func task(failed: Bool, stopped: Bool, steps: Int, totalMs: Int, firstMs: Double?, errorKind: String, lane: String) {
+    /// `errorCode` is the fixed code from the throw site (`Analytics.errorCodes`), never an error message.
+    static func task(failed: Bool, stopped: Bool, steps: Int, totalMs: Int, firstMs: Double?, errorKind: String, errorCode: String = "", lane: String) {
         var p: [String: Any] = ["outcome": failed ? "failed" : stopped ? "cancelled" : "finished", "steps": steps, "total_ms": totalMs, "lane": Analytics.lane(lane)]
         if let firstMs { p["first_response_ms"] = Int(firstMs) }
         if failed, !errorKind.isEmpty { p["error_kind"] = errorKind }
+        if failed, !errorCode.isEmpty { p["error_code"] = errorCode }
         recorder.track("osmodive_task", p)
     }
 

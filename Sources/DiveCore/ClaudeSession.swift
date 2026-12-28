@@ -16,14 +16,20 @@ public extension Brain {
     func lines(for turn: String) -> AsyncThrowingStream<String, Error> { lines(for: turn, picture: nil) }
 }
 
-public struct BrainError: LocalizedError {
+public struct BrainError: LocalizedError, CodedError {
     public let errorDescription: String?
-    public init(_ s: String) { errorDescription = s }
+    /// A fixed word for usage data, picked here at the throw site. It is never built from the message. See `Analytics.errorCodes`.
+    public let code: String
+    /// False when asking again in the same request cannot help, such as a signed-out login, a used-up plan or a refused key.
+    /// The request then stops at once and the owner reads what to do, instead of three failed tries in a second.
+    public let canRetry: Bool
+    public init(_ s: String, code: String = "brain_other", canRetry: Bool = true) { errorDescription = s; self.code = code; self.canRetry = canRetry }
 }
 
 /// The plan or server refused the chosen model. Trying again cannot help, so it is not a BrainError.
-public struct ModelRejected: LocalizedError, Equatable {
+public struct ModelRejected: LocalizedError, Equatable, CodedError {
     public let model: String?
+    public var code: String { "model_rejected" }
     public init(model: String?) { self.model = model }
     public var errorDescription: String? {
         "Your ChatGPT plan does not offer \(model.map { "the model \($0)" } ?? "this model"). Pick another one in AI Model."
@@ -54,9 +60,11 @@ public final class ClaudeSession: Brain, @unchecked Sendable {
     private var busy = false
     private var pictured = false, stale = false
     private var waiting: [(String, Glimpse?, Reply, UUID)] = []
+    private let chosen: String?
 
-    public init(model: String, quick: Bool, folder: URL, apps: [String] = []) {
-        self.model = model; self.quick = quick; self.folder = folder; system = Prompt.instructions(apps: apps)
+    /// Without a given executable, Claude Code is looked for at each start. Tests give a stand-in.
+    public init(model: String, quick: Bool, folder: URL, apps: [String] = [], executable: String? = nil) {
+        self.model = model; self.quick = quick; self.folder = folder; system = Prompt.instructions(apps: apps); chosen = executable
     }
 
     public static func executable() -> String? {
@@ -126,11 +134,29 @@ public final class ClaudeSession: Brain, @unchecked Sendable {
         watch(turnID, slow: picture != nil)
         let content: Any = picture.map { [["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0.base64]], ["type": "text", "text": turn]] as [[String: Any]] } ?? turn
         let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": content]]
-        do {
-            var data = try JSONSerialization.data(withJSONObject: message)
-            data.append(10)
-            try input?.write(contentsOf: data)
-        } catch { teardown(BrainError("Claude stopped. Try again.")) }
+        guard var data = try? JSONSerialization.data(withJSONObject: message) else { return teardown(BrainError("Claude stopped. Try again.", code: "claude_write_failed")) }
+        data.append(10)
+        do { try input?.write(contentsOf: data) } catch {
+            // The warm process ended before its exit was read. Nothing reached Claude, so a fresh process takes the turn.
+            let old = process
+            process = nil; input = nil
+            old?.terminate()
+            do { try start(); try input?.write(contentsOf: data) } catch { teardown(BrainError("Claude stopped. Try again.", code: "claude_write_failed")) }
+        }
+    }
+
+    /// A failed turn, from the text Claude Code gives. The code and the advice come from fixed words, never from that text.
+    /// A signed-out login or a used-up plan fails the same way on every try, so those end the request at once.
+    static func failure(_ said: String) -> BrainError {
+        let t = said.lowercased()
+        if ["/login", "not logged in", "log in", "logged in", "sign in", "oauth", "authentication", "api key"].contains(where: t.contains) {
+            return BrainError("Claude Code is signed out. Run claude in Terminal, type /login and sign in, then try again.", code: "claude_signed_out", canRetry: false)
+        }
+        if t.contains("credit balance") || (t.contains("limit") && ["hit your", "reached", "usage limit", "rate_limit", "rate limit", "spend limit", "exceeded"].contains(where: t.contains)) {
+            return BrainError("Claude: \(said.prefix(160)) Wait until it resets, or choose another AI model in the OsmoDive window.", code: "claude_limit", canRetry: false)
+        }
+        if t.contains("overloaded") || t.contains("api error") { return BrainError("Claude's servers did not answer. Try again in a moment.", code: "claude_server") }
+        return BrainError("Claude: \(said.prefix(160))", code: "claude_error")
     }
 
     /// A stalled reply ends the request. Late steps must never run on a changed screen.
@@ -140,14 +166,16 @@ public final class ClaudeSession: Brain, @unchecked Sendable {
             // The first turn of a fresh process is slower.
             let limit: Duration = self.quick ? (self.turns <= 1 || slow ? .seconds(20) : .seconds(12)) : .seconds(60)
             if self.lastWord.duration(to: .now) < limit { return self.watch(id, slow: slow) }
-            self.teardown(BrainError("Claude took too long, so I stopped. Try again."))
+            self.teardown(BrainError("Claude took too long, so I stopped. Try again.", code: "claude_stalled"))
             if !self.busy, self.waiting.isEmpty { self.warm() }
         }
     }
 
     private func start() throws {
         if process?.isRunning == true { return }
-        guard let path = Self.executable() else { throw BrainError("Claude Code is not installed. Install it and sign in, or choose another AI model in the OsmoDive window.") }
+        guard let path = chosen ?? Self.executable() else {
+            throw BrainError("Claude Code is not installed. Install it and sign in, or choose another AI model in the OsmoDive window.", code: "claude_missing", canRetry: false)
+        }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let p = Process(), stdin = Pipe(), stdout = Pipe()
         p.executableURL = URL(fileURLWithPath: path)
@@ -167,12 +195,12 @@ public final class ClaudeSession: Brain, @unchecked Sendable {
             self?.queue.async {
                 guard let self, let p, p === self.process else { return }
                 if data.isEmpty {
-                    self.teardown(BrainError("Claude stopped. Open Claude Code and check you are signed in."))
+                    self.teardown(BrainError("Claude stopped. Open Claude Code and check you are signed in.", code: "claude_exited"))
                 } else { self.read(data) }
             }
         }
         buffer = Data(); turns = 0; pictured = false; stale = false
-        try p.run()
+        do { try p.run() } catch { throw BrainError("Claude Code could not start. Reinstall it, or choose another AI model.", code: "claude_start_failed") }
         process = p; input = stdin.fileHandleForWriting
     }
 
@@ -198,7 +226,7 @@ public final class ClaudeSession: Brain, @unchecked Sendable {
                 // A second answer in one turn is a retry. Its steps may already have run.
                 if (event["event"] as? [String: Any])?["type"] as? String == "message_start" {
                     answers += 1
-                    if answers > 1 { return teardown(BrainError("Claude's reply broke off, so I stopped. Try again.")) }
+                    if answers > 1 { return teardown(BrainError("Claude's reply broke off, so I stopped. Try again.", code: "claude_reply_broke")) }
                 }
                 guard let delta = (event["event"] as? [String: Any])?["delta"] as? [String: Any],
                       delta["type"] as? String == "text_delta", let more = delta["text"] as? String else { continue }
@@ -208,13 +236,22 @@ public final class ClaudeSession: Brain, @unchecked Sendable {
                     text = String(text[text.index(after: cut)...])
                 }
             case "result":
+                var signedOut = false
                 if event["is_error"] as? Bool == true {
-                    reply?.finish(throwing: BrainError("Claude: \((event["result"] as? String ?? "request failed").prefix(160))"))
+                    let failed = Self.failure(event["result"] as? String ?? "request failed")
+                    signedOut = failed.code == "claude_signed_out"
+                    reply?.finish(throwing: failed)
                 } else {
                     if !text.isEmpty { reply?.yield(text) }
                     reply?.finish()
                 }
                 reply = nil; busy = false
+                // A running Claude Code keeps the login it started with. After a sign-in in Terminal, only a new process sees it.
+                if signedOut {
+                    let old = process
+                    process = nil; input = nil
+                    old?.terminate()
+                }
                 // Old target lists only add delay and cost. Start clean.
                 if turns >= 16 || stale { renew() }
                 next()

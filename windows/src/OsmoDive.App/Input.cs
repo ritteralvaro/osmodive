@@ -97,7 +97,7 @@ internal static class Input
         if (inputs.Length == 0) return;
         var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
         // UIPI blocks input to apps that run as administrator without an error, so that case is checked before any step.
-        if (sent != inputs.Length) throw new DiveError("Windows refused the input event.");
+        if (sent != inputs.Length) throw new DiveError("Windows refused the input event.", code: "input_refused");
     }
 
     private static INPUT Mouse(uint flags, int dx = 0, int dy = 0, int data = 0) => new()
@@ -162,7 +162,7 @@ internal static class Input
             if (scan != -1) return (ushort)(scan & 0xFF);
             if (Oem.TryGetValue(c, out var oem)) return oem;
         }
-        throw new DiveError("Unknown key.");
+        throw new DiveError("Unknown key.", code: "unknown_key");
     }
 
     private static INPUT Press(ushort vk, bool up)
@@ -174,7 +174,7 @@ internal static class Input
     /// <summary>A key with its modifiers, from Core key names: modifiers first, the key last.</summary>
     public static void Keys(IReadOnlyList<string> keys, CancellationToken token = default)
     {
-        if (keys.Count == 0) throw new DiveError("Unknown key.");
+        if (keys.Count == 0) throw new DiveError("Unknown key.", code: "unknown_key");
         var codes = keys.Select(Code).ToList();
         var list = new List<INPUT>();
         foreach (var c in codes) list.Add(Press(c, false));

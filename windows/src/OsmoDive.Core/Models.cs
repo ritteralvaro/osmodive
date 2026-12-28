@@ -72,12 +72,12 @@ public sealed record ModelChoice
     {
         if (!Uri.TryCreate(Address.Trim(), UriKind.Absolute, out var url) || url.Host.Length == 0 || url.UserInfo.Length > 0
             || url.Query.Length > 0 || url.Fragment.Length > 0)
-            throw new BrainError("That server address is not valid.");
+            throw new BrainError("That server address is not valid.", code: "ai_bad_address", canRetry: false);
         var host = url.Host.ToLowerInvariant();
         var scheme = url.Scheme.ToLowerInvariant();
         var here = host is "localhost" or "127.0.0.1" or "::1" or "[::1]";
-        if (Kind == ModelKind.Local && !here) throw new BrainError("A local model must run on this PC, at localhost.");
-        if (!(scheme == "https" || (scheme == "http" && here))) throw new BrainError("The server address must start with https.");
+        if (Kind == ModelKind.Local && !here) throw new BrainError("A local model must run on this PC, at localhost.", code: "ai_local_not_here", canRetry: false);
+        if (!(scheme == "https" || (scheme == "http" && here))) throw new BrainError("The server address must start with https.", code: "ai_needs_https", canRetry: false);
         return url;
     }
 
@@ -103,11 +103,11 @@ public sealed record ModelChoice
                         new ClaudeSession("claude-opus-5-5", false, folder, apps));
             case ModelKind.ChatGpt:
                 // CodexSession is not ported to Windows.
-                throw new BrainError("ChatGPT sign-in is not available in OsmoDive for Windows. Choose Claude or another AI model.");
+                throw new BrainError("ChatGPT sign-in is not available in OsmoDive for Windows. Choose Claude or another AI model.", code: "codex_missing", canRetry: false);
             default:
             {
                 var url = Server();
-                if (string.IsNullOrWhiteSpace(Model)) throw new BrainError("Choose a model first.");
+                if (string.IsNullOrWhiteSpace(Model)) throw new BrainError("Choose a model first.", code: "ai_no_model", canRetry: false);
                 var local = Kind == ModelKind.Local;
                 var quick = new ServerSession(url, Model, key, local, apps);
                 return (quick, quick, new ServerSession(url, Strong.Length == 0 ? Model : Strong, key, local, apps));

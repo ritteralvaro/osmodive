@@ -722,7 +722,7 @@ private final class NoBrain: Brain {
 
     /// Changes the AI. The running request stops, and the conversation so far does not go to the new one.
     func use(_ choice: ModelChoice) throws {
-        if choice.kind == .api, KeyStore.read(choice.keyName)?.isEmpty ?? true { throw DiveError("Paste the API key for this server first.") }
+        if choice.kind == .api, KeyStore.read(choice.keyName)?.isEmpty ?? true { throw DiveError("Paste the API key for this server first.", code: "key_missing") }
         let new = try choice.brains(folder: Self.folder, apps: apps.names, key: choice.kind == .api ? KeyStore.read(choice.keyName) : nil)
         stop()
         fast.stop(); spare.stop(); strong.stop(); extra?.stop(); extra = nil
@@ -853,9 +853,14 @@ private final class NoBrain: Brain {
             j.task = Task { [weak self] in
                 guard let self else { return }
                 defer { j.deciding = nil }
-                do { try await self.work(text, early: scan, ahead: target == nil ? before : Ahead(), heard: heard); if !Task.isCancelled { self.ended(j) } }
+                do {
+                    try await self.work(text, early: scan, ahead: target == nil ? before : Ahead(), heard: heard)
+                    // The AI answered again, such as after a sign-in in Terminal, so an old AI problem no longer holds.
+                    if self.mark.brain != nil { self.aiProblem = nil }
+                    if !Task.isCancelled { self.ended(j) }
+                }
                 catch is CancellationError { if !Task.isCancelled { self.ended(j) } }
-                catch { if !Task.isCancelled { if error is ModelRejected { self.aiProblem = error.localizedDescription }; j.failed = true; self.mark.failed = true; self.mark.why = Self.reason(error); self.mark.kind = String(describing: type(of: error)); self.log(); self.ended(j, error.localizedDescription) } }
+                catch { if !Task.isCancelled { if Self.lasting(error) { self.aiProblem = error.localizedDescription }; j.failed = true; self.mark.failed = true; self.mark.why = Self.reason(error); self.mark.kind = String(describing: type(of: error)); self.mark.code = Analytics.errorCode(error) ?? ""; self.log(); self.ended(j, error.localizedDescription) } }
             }
         }
         if speaker.settings.speaksProgress(handsFree: handsFree) { talkAlong(j) }
@@ -1020,6 +1025,9 @@ private final class NoBrain: Brain {
         if !taken(f) { job.claim = f }
     }
 
+    /// An AI problem that stays until the owner acts, such as a signed-out login or a used-up plan. The AI Model window shows it.
+    private static func lasting(_ error: Error) -> Bool { error is ModelRejected || (error as? BrainError)?.canRetry == false }
+
     /// The message without names of controls or apps.
     private static func reason(_ error: Error) -> String {
         error.localizedDescription.replacingOccurrences(of: #"“[^”]*”|called .*"#, with: "…", options: .regularExpression)
@@ -1040,7 +1048,7 @@ private final class NoBrain: Brain {
         if !job.after.isEmpty {
             show("After that: \(text)")
             while !job.after.allSatisfy(\.ended) { try await sleepMS(40) }
-            if job.after.contains(where: \.failed) { throw DiveError("Not done: the request before it failed.") }
+            if job.after.contains(where: \.failed) { throw DiveError("Not done: the request before it failed.", code: "request_before_failed") }
             early = nil; show(text)
             // "Then click the first link" is about the window of the request before it.
             if let h = job.after.last?.home { settle(in: h) }
@@ -1067,12 +1075,12 @@ private final class NoBrain: Brain {
             for s in steps { _ = try await perform(s, in: nil) }
             return log()
         case .clickPointer where OpenTalk.points(text) && (spot()?.near ?? 0) > 0: break
-        case .clickPointer where moved: throw DiveError("The other requests moved the pointer. Point and say it again when they are done.")
+        case .clickPointer where moved: throw DiveError("The other requests moved the pointer. Point and say it again when they are done.", code: "pointer_moved")
         case .clickPointer(let count, let right):
             mark.lane = "instant"
             try await takeHands(); defer { dropHands() }
             lastHands = job.id
-            guard let front = current() else { throw DiveError("No app in front.") }
+            guard let front = current() else { throw DiveError("No app in front.", code: "no_front_app") }
             if let hit = await screen.scan(front)?.items.last(where: { $0.target.rect.contains(Input.pointer) }) {
                 try await gate(.click(1), hit.target, nil, front.bundle)
             }
@@ -1164,7 +1172,7 @@ private final class NoBrain: Brain {
 
     private func look(_ early: Task<Shot?, Never>? = nil) async throws -> Shot {
         // Without Accessibility every list is empty, and the AI plans blind: it searches or gives up instead of clicking.
-        guard AXIsProcessTrusted() else { throw DiveError("I cannot read the screen. Turn on OsmoDive in System Settings, Privacy & Security, Accessibility") }
+        guard AXIsProcessTrusted() else { throw DiveError("I cannot read the screen. Turn on OsmoDive in System Settings, Privacy & Security, Accessibility", code: "no_accessibility") }
         // Dive's own window may still be closing.
         for _ in 0..<25 where await here() == nil { try await sleepMS(20) }
         if panel == nil, request.lowercased().contains("notification"), let nc = Self.center(), await screen.parts(nc.pid) > 0 { panel = nc; under = Front.current()?.pid }
@@ -1173,7 +1181,7 @@ private final class NoBrain: Brain {
             panel = nil
         }
         try await reclaim()
-        guard let front = await here() else { throw DiveError("No app in front.") }
+        guard let front = await here() else { throw DiveError("No app in front.", code: "no_front_app") }
         if let shot = await early?.value, shot.pid == front.pid, shot.hasPage || awake.contains(front.pid) { mark.scan = shot.ms; return shot }
         var found = await screen.scan(front)
         // A window that is still loading lists only its menu bar. Planning from that ends the request too early.
@@ -1290,11 +1298,11 @@ private final class NoBrain: Brain {
             // The same plan on the same screen again means it is stuck.
             if !written.isEmpty { repeats = written == before && shot.targets == listed ? repeats + 1 : 0; before = written; listed = shot.targets; written = [] }
             if repeats >= 2 {
-                guard brain !== strong else { throw DiveError(lastMiss ?? "I was not getting any further, so I stopped.") }
+                guard brain !== strong else { throw DiveError(lastMiss ?? "I was not getting any further, so I stopped.", code: lastMiss == nil ? "stuck" : "stuck_after_miss") }
                 brain = strong; mark.lane = ai.kind.rawValue + "-strong"; repeats = 0
                 history.append("stuck: the same steps changed nothing, so find another way"); show("Trying another way")
             }
-            if began.duration(to: .now) > .seconds(1200) { throw DiveError("That took over 20 minutes, so I stopped.") }
+            if began.duration(to: .now) > .seconds(1200) { throw DiveError("That took over 20 minutes, so I stopped.", code: "too_long") }
             let picture = pictures ? job.picture : nil
             let turn = ask(for: shot, picture: picture)
             pointing = ""
@@ -1334,7 +1342,7 @@ private final class NoBrain: Brain {
                 if case .take? = Step.parse(line) {} else { job.deciding = nil }
                 guard var step = Step.parse(line) else {
                     slips += 1
-                    if slips > 3 { throw DiveError("I got a plan I could not read, so I stopped.") }
+                    if slips > 3 { throw DiveError("I got a plan I could not read, so I stopped.", code: "unreadable_plan") }
                     history.append("stopped: a line was not a step"); again = true
                     continue
                 }
@@ -1393,7 +1401,7 @@ private final class NoBrain: Brain {
                 case .done:
                     // Links and buttons open things. A row may only be selected by the click, so "open" is not done until the screen shows it.
                     if let row = selected, Step.opens(request), try await !reacted(row, in: shot) {
-                        if job.doubted { throw DiveError("I clicked “\(row.label.prefix(40))”, but nothing opened.") }
+                        if job.doubted { throw DiveError("I clicked “\(row.label.prefix(40))”, but nothing opened.", code: "nothing_opened") }
                         job.doubted = true; again = true
                         history.append("the click on row \(Prompt.quote(row.label, 40)) changed nothing: it may only be selected. If it is open already, write done. Else open it another way, such as a link of that name or key return")
                     } else { ended = true }
@@ -1410,7 +1418,7 @@ private final class NoBrain: Brain {
                 case .windows: again = true; listing = true
                 case .see(let whole): again = true; seeing = whole
                 case .hard:
-                    if brain === strong { throw DiveError("That one is too hard for now.") }
+                    if brain === strong { throw DiveError("That one is too hard for now.", code: "too_hard") }
                     brain = strong; mark.lane = ai.kind.rawValue + "-strong"; again = true; show("Thinking harder")
                 case .note(let words): history.append("note: \(Prompt.quote(words, 600))")
                 case .say(let words):
@@ -1436,6 +1444,8 @@ private final class NoBrain: Brain {
                 }
             }
             } catch let e as BrainError {
+                // Signed out, out of credit or a refused key fails the same way again, so say it now. A picture may be the cause, so that still gets one try without it.
+                if !e.canRetry, job.picture == nil { throw e }
                 // Every step so far is in the history, so a new turn can go on from here.
                 slips += 1
                 if slips > 2 { throw e }
@@ -1451,10 +1461,10 @@ private final class NoBrain: Brain {
                 history.append("stopped: the reply had words but no step. Write only step lines; give an answer as say \"...\" then done")
                 continue rounds
             }
-            if !started { throw DiveError("I got a plan I could not read, so I stopped.") }
+            if !started { throw DiveError("I got a plan I could not read, so I stopped.", code: "unreadable_plan") }
             if !again, !ended {
                 slips += 1
-                if slips > 3 { throw DiveError("The plan broke off part way, so I stopped. Check the screen.") }
+                if slips > 3 { throw DiveError("The plan broke off part way, so I stopped. Check the screen.", code: "plan_broke_off") }
                 again = true
             }
             if !again { finished = true; break rounds }
@@ -1483,7 +1493,7 @@ private final class NoBrain: Brain {
             windows = listing || seeing == true || windows != nil ? Look.windows() : nil
             if testing { seenText = text + shot.targets.map(\.label) }
         }
-        if !finished { throw DiveError(lastMiss ?? "I ran out of tries, so I stopped.") }
+        if !finished { throw DiveError(lastMiss ?? "I ran out of tries, so I stopped.", code: lastMiss == nil ? "out_of_tries" : "out_of_tries_after_miss") }
         // Silence looked like a fault. Say that the words were heard and left alone.
         if mark.steps == 0, !mark.said {
             mark.ignored = true
@@ -1504,7 +1514,7 @@ private final class NoBrain: Brain {
     private func gate(_ step: Step, _ target: Target?, _ focus: Target?, _ bundle: String, detail: String? = nil) async throws {
         // A click on Paste types whatever is on the clipboard, the same as the paste keys.
         if job.owner != nil, let target, VoiceGate.pastes(target) {
-            throw DiveError("I did not click “\(target.label.prefix(40))” for a voice request. Say the text itself.")
+            throw DiveError("I did not click “\(target.label.prefix(40))” for a voice request. Say the text itself.", code: "voice_click_refused")
         }
         let raw = Safety.check(step, target: target, focus: focus, bundle: bundle)
         var verdict = Safety.detailed(raw, detail)
@@ -1519,7 +1529,7 @@ private final class NoBrain: Brain {
         }
         if said.waits(job.live, step, raw) { try await waitTalk() }
         if !asking, case .confirm = verdict, Safety.runsCode(bundle), !Safety.meantCode(app: app, bundle: bundle, start: job.start, request: saidAll) {
-            throw DiveError("I did not type or click in \(app), because you did not name it. Say its name if you want that.")
+            throw DiveError("I did not type or click in \(app), because you did not name it. Say its name if you want that.", code: "unnamed_app_refused")
         }
         let keep = Safety.keepsQuestion(step, target: target, focus: focus, words: job.owner.map { [$0] } ?? [request, job.earlier])
         try await settle(verdict, keep: keep)
@@ -1531,7 +1541,7 @@ private final class NoBrain: Brain {
         // Voice requests always ask (`asking`); an unasked send keeps its question in Never ask (`keep`).
         switch verdict.inMode(asks: asking || keep) {
         case .allow: return
-        case .deny(let why): throw DiveError(why)
+        case .deny(let why): throw DiveError(why, code: "safety_denied")
         case .confirm(let ask):
             mark.asked = true
             let before = job.line
@@ -1544,7 +1554,7 @@ private final class NoBrain: Brain {
             try Task.checkCancellation()
             show(before)
             defer { next() }
-            guard yes else { throw DiveError("Not done. You did not confirm.") }
+            guard yes else { throw DiveError("Not done. You did not confirm.", code: "not_confirmed") }
         }
     }
 
@@ -1560,7 +1570,7 @@ private final class NoBrain: Brain {
         }
         // Anything else can move what the picture shows.
         if case .point = step {} else { job.picture = nil }
-        guard let home = await here() else { throw DiveError("No app in front.") }
+        guard let home = await here() else { throw DiveError("No app in front.", code: "no_front_app") }
         // "Scroll down" is about what the owner sees now, also when another request is using that window.
         let glance: Bool = if case .scroll = step { shot == nil } else { false }
         if !opens, !glance, panel == nil, try await claim(home), shot != nil { return nil }
@@ -1595,7 +1605,7 @@ private final class NoBrain: Brain {
     private func door(_ site: String, _ query: String) async throws -> (url: URL, app: URL, fresh: Bool, window: Front?)? {
         guard let url = Sites.url(site, query) else { return nil }
         let front = await here(), bundle = front?.bundle ?? ""
-        guard let app = apps.opener(url, in: url.scheme == "https" && (Screen.isBrowser(bundle) || bundle == "com.apple.Safari") ? bundle : nil) else { throw DiveError("No app found for that address.") }
+        guard let app = apps.opener(url, in: url.scheme == "https" && (Screen.isBrowser(bundle) || bundle == "com.apple.Safari") ? bundle : nil) else { throw DiveError("No app found for that address.", code: "no_opener") }
         let id = Bundle(url: app)?.bundleIdentifier ?? ""
         guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.processIdentifier else { return (url, app, false, nil) }
         var mine = front?.pid == pid ? front : Front(pid: pid, name: app.deletingPathExtension().lastPathComponent, bundle: id, window: job.windows[pid])
@@ -1612,7 +1622,7 @@ private final class NoBrain: Brain {
     }
 
     private func act(_ step: Step, in shot: Shot?, _ page: (url: URL, app: URL, fresh: Bool, window: Front?)?) async throws -> String? {
-        guard let front = current() ?? job.home else { throw DiveError("No app in front.") }
+        guard let front = current() ?? job.home else { throw DiveError("No app in front.", code: "no_front_app") }
         // Every rule below looks at the control that gets the click, so the row is swapped for its opener first.
         var step = step
         if case .click(let n) = step, let shot, let i = Step.opener(n - 1, in: shot.targets, rows: rows(shot)) { step = .click(i + 1) }
@@ -1622,8 +1632,8 @@ private final class NoBrain: Brain {
             case .window(let n) where job.places.indices.contains(n - 1) && fence.contains(NSRunningApplication(processIdentifier: job.places[n - 1].pid)?.bundleIdentifier ?? ""): break
             case .open(let name) where apps.find(name).flatMap { Bundle(url: $0.url)?.bundleIdentifier }.map(fence.contains) == true: break
             case .click(let n) where shot?.targets.indices.contains(n - 1) == true && !shot!.targets[n - 1].isField && shot!.targets[n - 1].label.range(of: playing ? "(?i)lost|erase|remove|notify|delete|share|save|follow" : "(?i)\\bplay\\b|lost|erase|remove|notify|direction|delete|share", options: .regularExpression) != nil:
-                throw DiveError("Test stopped: that button changes something.")
-            default: guard fence.contains(front.bundle) else { throw DiveError("Test stopped: another app is in front.") }
+                throw DiveError("Test stopped: that button changes something.", code: "test_button")
+            default: guard fence.contains(front.bundle) else { throw DiveError("Test stopped: another app is in front.", code: "test_other_app") }
             }
         }
         // Keys always go to the real front app, so they are never checked as if Notification Center would get them.
@@ -1684,7 +1694,7 @@ private final class NoBrain: Brain {
             guard let focus, focus.isField || focus.role == "password" else { throw Miss("Click into a text field first.") }
             // A voice model could slip in an address or number it read somewhere. Only ones the owner said are typed.
             if let owner = job.owner {
-                if let bad = VoiceGate.unsaid(text, owner: owner) { throw DiveError("I did not type \(Prompt.quote(bad, 60)), because you did not say it.") }
+                if let bad = VoiceGate.unsaid(text, owner: owner) { throw DiveError("I did not type \(Prompt.quote(bad, 60)), because you did not say it.", code: "voice_unsaid_text") }
                 job.typed.append(focus.role == "password" ? "(password)" : text)
             }
             try await gate(step, nil, focus, front.bundle)
@@ -1701,7 +1711,7 @@ private final class NoBrain: Brain {
             let focus = await screen.focus(front.pid)
             // Paste and accepting a suggestion would type text no one checked.
             if job.owner != nil, VoiceGate.blockedKeys(keys, inField: focus?.isField == true) {
-                throw DiveError("I did not press \(keys.joined(separator: "+")) for a voice request. Say the text itself.")
+                throw DiveError("I did not press \(keys.joined(separator: "+")) for a voice request. Say the text itself.", code: "voice_key_refused")
             }
             // Return in a message field sends it, so the question shows what goes where.
             let sending = keys == ["return"] && focus.map(Safety.body) == true
@@ -1766,8 +1776,8 @@ private final class NoBrain: Brain {
             if site.contains("."), Safety.saidAddress(site, words) == nil { throw Miss("I only open addresses you say. Use web google with their words.") }
             // For a voice request the address and the search words must be the owner's too.
             if let owner = job.owner {
-                if let bad = VoiceGate.unsaid(site + " " + query, owner: owner) { throw DiveError("I did not open \(Prompt.quote(bad, 60)), because you did not say it.") }
-                if !VoiceGate.traces(query, owner: owner) { throw DiveError("I did not search for that, because you did not say it.") }
+                if let bad = VoiceGate.unsaid(site + " " + query, owner: owner) { throw DiveError("I did not open \(Prompt.quote(bad, 60)), because you did not say it.", code: "voice_unsaid_site") }
+                if !VoiceGate.traces(query, owner: owner) { throw DiveError("I did not search for that, because you did not say it.", code: "voice_unsaid_search") }
             }
             guard let page else { throw Miss("I can't open that site.") }
             // A search that stays inside the app in front needs no app name. Its words must still be the owner's.
@@ -1813,8 +1823,8 @@ private final class NoBrain: Brain {
         var settle = 0.0, settles = 0, lead = 0.0, nextUsed = 0, nextDropped = 0
         /// Instant mode: ms from the start of this part to the end of talk. Simultaneous: how many parts the request had.
         var instant: Double?, split = 0
-        /// The error's type name for usage data, never its message.
-        var kind = ""
+        /// The error's type name and its fixed code for usage data, never its message.
+        var kind = "", code = ""
         /// Why the request had no early plan.
         var miss = ""
         mutating func acted(since t: ContinuousClock.Instant) { steps += 1; if first == nil { first = t.duration(to: .now).ms } }
@@ -1848,7 +1858,7 @@ private final class NoBrain: Brain {
         if mark.split > 0 { row["split"] = mark.split }
         lastTiming = row
         if !mark.ignored {
-            Usage.task(failed: mark.failed, stopped: mark.stopped, steps: mark.steps, totalMs: Int(job.released.duration(to: .now).ms), firstMs: mark.first, errorKind: mark.kind, lane: mark.lane)
+            Usage.task(failed: mark.failed, stopped: mark.stopped, steps: mark.steps, totalMs: Int(job.released.duration(to: .now).ms), firstMs: mark.first, errorKind: mark.kind, errorCode: mark.code, lane: mark.lane)
         }
         // Words that were left alone were not part of this conversation.
         if !mark.ignored {

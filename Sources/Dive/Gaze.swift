@@ -32,16 +32,16 @@ final class Gaze: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unche
 
     func start() async throws {
         guard session == nil else { return }
-        guard await AVCaptureDevice.requestAccess(for: .video) else { throw DiveError("Enable Camera for OsmoDive under Privacy & Security.") }
+        guard await AVCaptureDevice.requestAccess(for: .video) else { throw DiveError("Enable Camera for OsmoDive under Privacy & Security.", code: "camera_denied") }
         guard session == nil else { return }
         guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .unspecified) ?? AVCaptureDevice.default(for: .video),
-              let input = try? AVCaptureDeviceInput(device: camera) else { throw DiveError("No camera found.") }
+              let input = try? AVCaptureDeviceInput(device: camera) else { throw DiveError("No camera found.", code: "no_camera") }
         let s = AVCaptureSession(), out = AVCaptureVideoDataOutput()
         s.sessionPreset = [.hd1920x1080, .hd1280x720].first(where: s.canSetSessionPreset) ?? .high
         out.alwaysDiscardsLateVideoFrames = true
         out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
         out.setSampleBufferDelegate(self, queue: queue)
-        guard s.canAddInput(input), s.canAddOutput(out) else { throw DiveError("The camera is not available.") }
+        guard s.canAddInput(input), s.canAddOutput(out) else { throw DiveError("The camera is not available.", code: "camera_unavailable") }
         s.addInput(input); s.addOutput(out)
         session = s
         queue.async { s.startRunning() }
@@ -185,7 +185,7 @@ final class Gaze: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unche
         let running = !gaze.recent(0.5).isEmpty
         try await gaze.start()
         defer { if !running { gaze.stop() } }
-        guard let screen = NSScreen.main, let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 else { throw DiveError("No screen found.") }
+        guard let screen = NSScreen.main, let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 else { throw DiveError("No screen found.", code: "no_screen") }
         let dots = Dots(), window = Window(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         var left = false
         window.onEscape = { left = true }
@@ -196,7 +196,7 @@ final class Gaze: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unche
         bringForward(); window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         for _ in 0..<50 where gaze.recent(0.5).isEmpty && !left { try await sleepMS(100) }
-        guard !gaze.recent(0.5).isEmpty || left else { throw DiveError("I can't see your face. Check the camera and the light.") }
+        guard !gaze.recent(0.5).isEmpty || left else { throw DiveError("I can't see your face. Check the camera and the light.", code: "no_face") }
         var samples: [GazeFit.Sample] = []
         var places = [0.5, 0.06, 0.94].flatMap { y in [0.5, 0.05, 0.95].map { (x: $0, y: y, moving: false) } }
         places += [(0.27, 0.28, false), (0.73, 0.28, false), (0.73, 0.72, false), (0.27, 0.72, false)]
@@ -211,12 +211,12 @@ final class Gaze: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unche
             withAnimation(.easeIn(duration: 0.4)) { dots.small = true }
             try await sleepMS(450)
             let time = p.moving ? 2.6 : 0.9
-            for _ in 0..<Int(time * 20) { if left { throw DiveError("Eye tracking setup stopped.") }; try await sleepMS(50) }
+            for _ in 0..<Int(time * 20) { if left { throw DiveError("Eye tracking setup stopped.", code: "gaze_stopped") }; try await sleepMS(50) }
             samples += gaze.recent(min(time, 1.9)).map { .init(dot: n, at: [p.x, p.y], features: $0) }
         }
         let aspect = screen.frame.height / screen.frame.width
-        guard let fit = GazeFit.learn(samples, aspect: aspect, display: id) else { throw DiveError("I could not see your eyes well enough. Try with more light.") }
-        guard fit.miss < 0.3 else { throw DiveError("That was too rough to use. Sit closer, add light, and try again.") }
+        guard let fit = GazeFit.learn(samples, aspect: aspect, display: id) else { throw DiveError("I could not see your eyes well enough. Try with more light.", code: "gaze_poor") }
+        guard fit.miss < 0.3 else { throw DiveError("That was too rough to use. Sit closer, add light, and try again.", code: "gaze_rough") }
         gaze.learn(fit, samples, aspect: aspect)
         return fit
     }

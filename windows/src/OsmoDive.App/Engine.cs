@@ -7,7 +7,11 @@ using OsmoDive.Core;
 namespace OsmoDive.App;
 
 /// <summary>A failure the owner sees as it is. It ends the request.</summary>
-internal class DiveError(string message) : Exception(message);
+/// <summary>A request that cannot go on. <see cref="Code"/> is a fixed word for usage data, picked at the throw site, never the message.</summary>
+internal class DiveError(string message, string code = "dive_other") : Exception(message)
+{
+    public string Code { get; } = code;
+}
 
 /// <summary>A step that could not be done here. The plan may recover from it.</summary>
 internal sealed class Miss(string text) : Exception(text)
@@ -26,7 +30,7 @@ internal sealed class Engine
 {
     private sealed class Mark
     {
-        public string Lane = "", Why = "";
+        public string Lane = "", Why = "", Code = "";
         public double Scan;
         public bool Asked, Failed, Stopped, Said, Read, Ignored;
         public int Rounds, Mismatched, Steps, Settles, Checks;
@@ -408,6 +412,7 @@ internal sealed class Engine
             };
             if (e is not (Miss or DiveError or BrainError or OperationCanceledException)) Native.Log("request", e);
             j.Mark.Failed = true; j.Mark.Why = e.GetType().Name;
+            j.Mark.Code = e switch { BrainError b => b.Code, DiveError d => d.Code, _ => "" };
             Log(j);
             Ended(j, why);
         }
@@ -446,7 +451,7 @@ internal sealed class Engine
             case Local.ClickPointer cp:
             {
                 j.Mark.Lane = "instant";
-                var front = Front.Current() ?? throw new DiveError("No app in front.");
+                var front = Front.Current() ?? throw new DiveError("No app in front.", code: "no_front_app");
                 NotBlocked(front);
                 var pointer = Input.Pointer;
                 var shot = await Task.Run(() => screen.Scan(front), token);
@@ -487,7 +492,7 @@ internal sealed class Engine
     {
         var token = j.Token;
         for (int n = 0; n < 25 && Front.Current() is null; n++) await Task.Delay(20, token);
-        var front = Here(j) ?? throw new DiveError("No app in front.");
+        var front = Here(j) ?? throw new DiveError("No app in front.", code: "no_front_app");
         if (Blocked(front)) return new Shot(front, RectD.Zero, Array.Empty<Item>(), true, 0) { Blocked = true };
         if (head is not null && await head is { } ready && ready.Front.Same(front) && (ready.HasPage || awakeWindows.Contains(front.Hwnd))) { j.Mark.Scan = ready.Ms; return ready; }
         var found = await Task.Run(() => screen.Scan(front), token);
@@ -607,11 +612,11 @@ internal sealed class Engine
             }
             if (repeats >= 2)
             {
-                if (brain == strong) throw new DiveError(lastMiss ?? "I was not getting any further, so I stopped.");
+                if (brain == strong) throw new DiveError(lastMiss ?? "I was not getting any further, so I stopped.", code: lastMiss is null ? "stuck" : "stuck_after_miss");
                 brain = strong!; j.Mark.Lane = "claude-strong"; repeats = 0;
                 history.Add("stuck: the same steps changed nothing, so find another way"); Show(j, "Trying another way");
             }
-            if (began.Elapsed > TimeSpan.FromMinutes(20)) throw new DiveError("That took over 20 minutes, so I stopped.");
+            if (began.Elapsed > TimeSpan.FromMinutes(20)) throw new DiveError("That took over 20 minutes, so I stopped.", code: "too_long");
             if (shot.Blocked && !toldBlocked)
             {
                 toldBlocked = true;
@@ -639,7 +644,7 @@ internal sealed class Engine
                     started = true;
                     if (step is null)
                     {
-                        if (++slips > 3) throw new DiveError("I got a plan I could not read, so I stopped.");
+                        if (++slips > 3) throw new DiveError("I got a plan I could not read, so I stopped.", code: "unreadable_plan");
                         history.Add("stopped: a line was not a step"); again = true;
                         continue;
                     }
@@ -661,7 +666,7 @@ internal sealed class Engine
                         case Step.Windows: history.Add("failed: " + NotYet("windows")); again = true; break;
                         case Step.Take t: history.Add("failed: " + NotYet($"take {t.Id}")); again = true; break;
                         case Step.Hard:
-                            if (brain == strong) throw new DiveError("That one is too hard for now.");
+                            if (brain == strong) throw new DiveError("That one is too hard for now.", code: "too_hard");
                             brain = strong!; j.Mark.Lane = "claude-strong"; again = true; Show(j, "Thinking harder");
                             break;
                         case Step.Note n: history.Add("note: " + Prompt.Quote(n.Text, 600)); break;
@@ -684,8 +689,10 @@ internal sealed class Engine
                     }
                 }
             }
-            catch (BrainError)
+            catch (BrainError e)
             {
+                // Signed out, out of credit or a refused key fails the same way again, so say it now.
+                if (!e.CanRetry) throw;
                 // Every step so far is in the history, so a new turn can go on from here.
                 if (++slips > 2) throw;
                 again = true; started = true;
@@ -699,10 +706,10 @@ internal sealed class Engine
                 history.Add("stopped: the reply had words but no step. Write only step lines; give an answer as say \"...\" then done");
                 continue;
             }
-            if (!started) throw new DiveError("I got a plan I could not read, so I stopped.");
+            if (!started) throw new DiveError("I got a plan I could not read, so I stopped.", code: "unreadable_plan");
             if (!again && !ended)
             {
-                if (++slips > 3) throw new DiveError("The plan broke off part way, so I stopped. Check the screen.");
+                if (++slips > 3) throw new DiveError("The plan broke off part way, so I stopped. Check the screen.", code: "plan_broke_off");
                 again = true;
             }
             if (!again) { finished = true; break; }
@@ -711,7 +718,7 @@ internal sealed class Engine
                 foreach (var line in shot.Blocked ? new List<string>() : await Task.Run(() => screen.Words(shot.Front), token))
                     if (!text.Contains(line)) text.Add(line);
         }
-        if (!finished) throw new DiveError(lastMiss ?? "I ran out of tries, so I stopped.");
+        if (!finished) throw new DiveError(lastMiss ?? "I ran out of tries, so I stopped.", code: lastMiss is null ? "out_of_tries" : "out_of_tries_after_miss");
         // Silence looked like a fault. Say that the words were heard and left alone.
         if (j.Mark.Steps == 0 && !j.Mark.Said)
         {
@@ -724,14 +731,14 @@ internal sealed class Engine
 
     private static bool Blocked(Front f) => Native.Blocked(f.Pid) || (f.AppPid != f.Pid && Native.Blocked(f.AppPid));
 
-    private static void NotBlocked(Front f) { if (Blocked(f)) throw new DiveError(AdminText); }
+    private static void NotBlocked(Front f) { if (Blocked(f)) throw new DiveError(AdminText, code: "admin_blocked"); }
 
     private async Task Gate(Job j, Step step, Target? target, Target? focus, string bundle)
     {
         var verdict = Safety.Check(step, target, focus, bundle);
         var app = j.Home?.Name ?? "this app";
         if (!settings.Asks && verdict is Verdict.Confirm && Safety.RunsCode(bundle) && !Safety.MeantCode(app, bundle, j.Start, j.Text))
-            throw new DiveError($"I did not type or click in {app}, because you did not name it. Say its name if you want that.");
+            throw new DiveError($"I did not type or click in {app}, because you did not name it. Say its name if you want that.", code: "unnamed_app_refused");
         await Settle(j, verdict);
     }
 
@@ -740,7 +747,7 @@ internal sealed class Engine
         switch (verdict.InMode(settings.Asks))
         {
             case Verdict.Allow: return;
-            case Verdict.Deny d: throw new DiveError(d.Text);
+            case Verdict.Deny d: throw new DiveError(d.Text, code: "safety_denied");
             case Verdict.Confirm c:
             {
                 j.Mark.Asked = true;
@@ -756,7 +763,7 @@ internal sealed class Engine
                 var yes = await waiter.Task;
                 j.Token.ThrowIfCancellationRequested();
                 Show(j, before);
-                if (!yes) throw new DiveError("Not done. You did not confirm.");
+                if (!yes) throw new DiveError("Not done. You did not confirm.", code: "not_confirmed");
                 return;
             }
         }
@@ -786,7 +793,7 @@ internal sealed class Engine
             case Step.Back b: throw new Miss(NotYet($"back {b.Id}"));
             case Step.Window: throw new Miss(NotYet("window"));
         }
-        var home = Here(j) ?? throw new DiveError("No app in front.");
+        var home = Here(j) ?? throw new DiveError("No app in front.", code: "no_front_app");
         // The list came from another window, so it needs a new look.
         if (shot is not null && !shot.Front.Same(home)) return null;
         Phase = Phase.Acting;
@@ -832,7 +839,7 @@ internal sealed class Engine
     private async Task Unmoved(Front front, Target? was, CancellationToken token)
     {
         var now = (await Task.Run(() => screen.Focus(front), token))?.Target;
-        if (now?.Role == "password" || now?.Role != was?.Role || now?.Label != was?.Label) throw new DiveError("The focus moved, so I stopped.");
+        if (now?.Role == "password" || now?.Role != was?.Role || now?.Label != was?.Label) throw new DiveError("The focus moved, so I stopped.", code: "focus_moved");
     }
 
     private static bool SameKind(string a, string b) =>
@@ -886,7 +893,7 @@ internal sealed class Engine
                     // Enter and Tab can move focus, for example into a password field.
                     Same(front);
                     var now = (await Task.Run(() => screen.Focus(front), token))?.Target;
-                    if (now?.Role == "password") throw new DiveError("I never type into password fields.");
+                    if (now?.Role == "password") throw new DiveError("I never type into password fields.", code: "password_field");
                 }, token);
                 return $"typed {chars} characters";
             }
@@ -1040,7 +1047,7 @@ internal sealed class Engine
             File.AppendAllText(Path.Combine(folder, "timings.jsonl"), JsonSerializer.Serialize(row) + "\n");
         }
         catch (Exception e) { Native.Log("log", e); }
-        if (!m.Ignored) Usage.Task(m.Failed, m.Stopped, m.Steps, j.Clock.Elapsed.TotalMilliseconds, m.First, m.Why, m.Lane);
+        if (!m.Ignored) Usage.Task(m.Failed, m.Stopped, m.Steps, j.Clock.Elapsed.TotalMilliseconds, m.First, m.Why, m.Code, m.Lane);
     }
 
     private void Show(Job j, string text)

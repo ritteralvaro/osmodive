@@ -196,18 +196,18 @@ public sealed class ServerSession : IBrain, IDisposable
         switch ((int)response.StatusCode)
         {
             case 200: break;
-            case 400 when native: throw new BrainError("The local model could not take this request. It may be too long for the model, or the model cannot chat.");
-            case 401: case 403: throw new BrainError("The AI server did not accept the key.");
-            case 402: throw new BrainError("The AI account has no credit left.");
-            case 404: throw new BrainError($"The AI server does not have the model {model}.");
-            case 429: throw new BrainError("The AI account reached its limit. Wait a little.");
-            default: throw new BrainError($"The AI server answered with error {(int)response.StatusCode}.");
+            case 400 when native: throw new BrainError("The local model could not take this request. It may be too long for the model, or the model cannot chat.", code: "local_too_long");
+            case 401: case 403: throw new BrainError("The AI server did not accept the key. Paste a new key in AI Model.", code: "api_key_rejected", canRetry: false);
+            case 402: throw new BrainError("The AI account has no credit left. Add credit, or choose another AI model.", code: "api_no_credit", canRetry: false);
+            case 404: throw new BrainError($"The AI server does not have the model {model}. Pick another one in AI Model.", code: "api_no_model", canRetry: false);
+            case 429: throw new BrainError("The AI account reached its limit. Wait a little.", code: "api_limit", canRetry: false);
+            default: throw new BrainError($"The AI server answered with error {(int)response.StatusCode}.", code: "api_http_error");
         }
         var reply = new Reply();
         bool ended = false, thought = false, wrote = false;
         BrainError Cut() => thought && !wrote
-            ? new BrainError("The AI model spent its whole answer thinking. Pick a model that can skip thinking.")
-            : new BrainError("The AI model's answer was cut off.");
+            ? new BrainError("The AI model spent its whole answer thinking. Pick a model that can skip thinking.", code: "api_only_thinking")
+            : new BrainError("The AI model's answer was cut off.", code: "api_cut_off");
         using var stream = await response.Content.ReadAsStreamAsync(all.Token).ConfigureAwait(false);
         using var reader = new StreamReader(stream, Encoding.UTF8);
         while (true)
@@ -227,7 +227,7 @@ public sealed class ServerSession : IBrain, IDisposable
             JsonObject? row;
             try { row = JsonNode.Parse(data) as JsonObject; } catch (JsonException) { continue; }
             if (row is null) continue;
-            if (row["error"] is not null) throw new BrainError("The AI server stopped with an error.");
+            if (row["error"] is not null) throw new BrainError("The AI server stopped with an error.", code: "api_stream_error");
             JsonObject? part; string? why = null;
             if (native)
             {
@@ -256,7 +256,7 @@ public sealed class ServerSession : IBrain, IDisposable
             }
         }
         // Half a line must never run as a step.
-        if (!ended) throw new BrainError("The AI model's answer broke off.");
+        if (!ended) throw new BrainError("The AI model's answer broke off.", code: "api_broke_off");
         foreach (var l in reply.End()) say(l);
     }
 
@@ -266,10 +266,10 @@ public sealed class ServerSession : IBrain, IDisposable
         {
             case BrainError: return e;
             case OperationCanceledException when outer.IsCancellationRequested: return new OperationCanceledException(outer);
-            case OperationCanceledException: return new BrainError("The AI model took too long, so I stopped. Try again.");
+            case OperationCanceledException: return new BrainError("The AI model took too long, so I stopped. Try again.", code: "api_timeout");
             case HttpRequestException h when h.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused or SocketError.HostNotFound or SocketError.TryAgain or SocketError.NoData }:
-                return new BrainError("The AI server is not running or cannot be reached.");
-            case HttpRequestException or IOException: return new BrainError("The connection to the AI server failed.");
+                return new BrainError("The AI server is not running or cannot be reached.", code: "api_unreachable");
+            case HttpRequestException or IOException: return new BrainError("The connection to the AI server failed.", code: "api_connection_failed");
             default: return e;
         }
     }

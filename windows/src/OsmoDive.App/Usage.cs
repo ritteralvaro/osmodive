@@ -90,11 +90,13 @@ internal static class Usage
         last = now;
     }
 
-    public static void Task(bool failed, bool stopped, int steps, double totalMs, double? firstMs, string errorKind, string lane)
+    /// <summary><paramref name="errorCode"/> is the fixed code from the throw site (<see cref="Analytics.ErrorCodes"/>), never an error message.</summary>
+    public static void Task(bool failed, bool stopped, int steps, double totalMs, double? firstMs, string errorKind, string errorCode, string lane)
     {
         var p = P(("outcome", failed ? "failed" : stopped ? "cancelled" : "finished"), ("steps", steps), ("total_ms", (int)totalMs), ("lane", Analytics.Lane(lane)));
         if (firstMs is { } f) p["first_response_ms"] = (int)f;
         if (failed && errorKind.Length > 0) p["error_kind"] = errorKind;
+        if (failed && errorCode.Length > 0) p["error_code"] = errorCode;
         Track("osmodive_task", p);
     }
 

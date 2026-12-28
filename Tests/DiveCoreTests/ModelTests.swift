@@ -188,7 +188,7 @@ private func ndjson(_ rows: [[String: Any]]) -> String {
 }
 
 /// A stand-in for the Codex program. No account and no network.
-private func fakeCodex(_ mode: String) throws -> (path: String, folder: URL) {
+func fakeCodex(_ mode: String) throws -> (path: String, folder: URL) {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("codex-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let path = folder.appendingPathComponent("codex").path
@@ -212,6 +212,7 @@ private func fakeCodex(_ mode: String) throws -> (path: String, folder: URL) {
         if name == "initialize": send(id=i, result={})
         elif name == "account/read": send(id=i, result={"account": {"type": "apiKey" if mode == "key" else "chatgpt"}})
         elif name == "thread/start":
+            if mode == "die": sys.exit()   # Codex ends while the thread starts
             if mode == "slow":   # the test says when the thread is ready, so a busy computer changes nothing
                 import time
                 go = os.path.join(os.path.dirname(os.path.abspath(__file__)), "go")
@@ -223,6 +224,11 @@ private func fakeCodex(_ mode: String) throws -> (path: String, folder: URL) {
             open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "asked"), "w").close()
             send(id=i, result={"turn": {"id": "u1"}})
             if mode == "retry": event("error", willRetry=True, error={"message": "reconnecting"})
+            if mode == "unauth": event("error", willRetry=False, error={"message": "401 Unauthorized", "codexErrorInfo": "unauthorized"}); continue
+            if mode == "used":
+                event("turn/completed", turn={"id": "u1", "status": "failed", "error": {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"}}); continue
+            if mode == "busy":
+                event("turn/completed", turn={"id": "u1", "status": "failed", "error": {"message": "stream lost", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": None}}}}); continue
             if mode == "parts":
                 for part in ["see", "see"]:
                     event("item/started", item={"type": "agentMessage"}); event("item/agentMessage/delta", delta=part)

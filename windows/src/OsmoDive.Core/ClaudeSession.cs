@@ -24,7 +24,14 @@ public interface IBrain
 
 public sealed class BrainError : Exception
 {
-    public BrainError(string message) : base(message) { }
+    /// <summary>A fixed word for usage data, picked at the throw site. Never built from the message. See <see cref="Analytics.ErrorCodes"/>.</summary>
+    public string Code { get; }
+    /// <summary>
+    /// False when asking again in the same request cannot help, such as a signed-out login, a used-up plan or a refused key.
+    /// The request then stops at once and the owner reads what to do, instead of three failed tries in a second.
+    /// </summary>
+    public bool CanRetry { get; }
+    public BrainError(string message, string code = "brain_other", bool canRetry = true) : base(message) { Code = code; CanRetry = canRetry; }
 }
 
 /// <summary>
@@ -149,7 +156,7 @@ public sealed class ClaudeSession : IBrain, IDisposable
         var shims = CmdCandidates(home, pathVar, separator, localAppData, env).Where(exists).ToList();
         foreach (var shim in shims)
             if (NativeBesideShim(shim).FirstOrDefault(exists) is { } native) return native;
-        if (shims.Count > 0) throw new BrainError(ShimOnlyText);
+        if (shims.Count > 0) throw new BrainError(ShimOnlyText, code: "claude_shim_only", canRetry: false);
         return null;
     }
 
@@ -296,7 +303,35 @@ public sealed class ClaudeSession : IBrain, IDisposable
             input!.Write(message.ToJsonString(new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n");
             input.Flush();
         }
-        catch (Exception) { Teardown(new BrainError("Claude stopped. Try again.")); }
+        catch (Exception)
+        {
+            // The warm process ended before its exit was read. Nothing reached Claude, so a fresh process takes the turn.
+            var old = process;
+            process = null; input = null;
+            Kill(old);
+            try
+            {
+                Start();
+                input!.Write(message.ToJsonString(new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n");
+                input.Flush();
+            }
+            catch (Exception) { Teardown(new BrainError("Claude stopped. Try again.", code: "claude_write_failed")); }
+        }
+    }
+
+    /// <summary>
+    /// A failed turn, from the text Claude Code gives. The code and the advice come from fixed words, never from that text.
+    /// A signed-out login or a used-up plan fails the same way on every try, so those end the request at once.
+    /// </summary>
+    public static BrainError Failure(string said)
+    {
+        var t = said.ToLowerInvariant();
+        if (new[] { "/login", "not logged in", "log in", "logged in", "sign in", "oauth", "authentication", "api key" }.Any(t.Contains))
+            return new BrainError("Claude Code is signed out. Run claude in a terminal, type /login and sign in, then try again.", code: "claude_signed_out", canRetry: false);
+        if (t.Contains("credit balance") || (t.Contains("limit") && new[] { "hit your", "reached", "usage limit", "rate_limit", "rate limit", "spend limit", "exceeded" }.Any(t.Contains)))
+            return new BrainError("Claude: " + Core.Text.Prefix(said, 160) + " Wait until it resets, or choose another AI model in the OsmoDive window.", code: "claude_limit", canRetry: false);
+        if (t.Contains("overloaded") || t.Contains("api error")) return new BrainError("Claude's servers did not answer. Try again in a moment.", code: "claude_server");
+        return new BrainError("Claude: " + Core.Text.Prefix(said, 160), code: "claude_error");
     }
 
     /// <summary>A stalled reply ends the request. Late steps must never run on a changed screen.</summary>
@@ -313,7 +348,7 @@ public sealed class ClaudeSession : IBrain, IDisposable
                     // The first turn of a fresh process is slower.
                     var limit = Limit(quick, turns, slow);
                     if (Environment.TickCount64 - lastWord < limit) continue;
-                    Teardown(new BrainError("Claude took too long, so I stopped. Try again."));
+                    Teardown(new BrainError("Claude took too long, so I stopped. Try again.", code: "claude_stalled"));
                     if (!busy && waiting.Count == 0) Warm();
                     return;
                 }
@@ -325,12 +360,12 @@ public sealed class ClaudeSession : IBrain, IDisposable
     {
         if (process is { HasExited: false }) return;
         var path = executableOverride ?? Executable()
-            ?? throw new BrainError("Claude Code is not installed. Install it and sign in, or choose another AI model in the OsmoDive window.");
+            ?? throw new BrainError("Claude Code is not installed. Install it and sign in, or choose another AI model in the OsmoDive window.", code: "claude_missing", canRetry: false);
         Directory.CreateDirectory(folder);
         // The prompt goes in a file: a long command line is fragile on Windows, and the file keeps quotes and line breaks exact.
         var promptFile = PromptFile(folder, Environment.ProcessId, system);
         try { WritePrompt(promptFile, system); }
-        catch (Exception e) { throw new BrainError("OsmoDive could not write its instructions file: " + e.GetType().Name); }
+        catch (Exception e) { throw new BrainError("OsmoDive could not write its instructions file: " + e.GetType().Name, code: "claude_prompt_file"); }
         var info = new ProcessStartInfo(path)
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = folder,
@@ -363,7 +398,7 @@ public sealed class ClaudeSession : IBrain, IDisposable
         catch (Exception e)
         {
             Diagnostics?.Invoke("claude start failed: " + e.GetType().Name + ": " + e.Message);
-            throw new BrainError("Claude Code could not start: " + Core.Text.Prefix(e.Message, 120));
+            throw new BrainError("Claude Code could not start: " + Core.Text.Prefix(e.Message, 120), code: "claude_start_failed");
         }
         process = p; input = p.StandardInput;
         input.AutoFlush = false;
@@ -429,7 +464,7 @@ public sealed class ClaudeSession : IBrain, IDisposable
         Diagnostics?.Invoke("claude exited" + (code is { } c ? $" with code {c}" : "") + (tail.Lines.Count > 0 ? ": " + string.Join(" | ", tail.Lines) : ""));
         lock (gate)
         {
-            if (ReferenceEquals(p, process)) Teardown(new BrainError(said));
+            if (ReferenceEquals(p, process)) Teardown(tail.SignedOut ? new BrainError(said, code: "claude_signed_out", canRetry: false) : new BrainError(said, code: "claude_exited"));
         }
     }
 
@@ -462,7 +497,7 @@ public sealed class ClaudeSession : IBrain, IDisposable
                 if ((string?)inner?["type"] == "message_start")
                 {
                     answers++;
-                    if (answers > 1) { Teardown(new BrainError("Claude's reply broke off, so I stopped. Try again.")); return; }
+                    if (answers > 1) { Teardown(new BrainError("Claude's reply broke off, so I stopped. Try again.", code: "claude_reply_broke")); return; }
                 }
                 if (inner?["delta"] is not JsonObject delta || (string?)delta["type"] != "text_delta" || (string?)delta["text"] is not { } more) return;
                 text += more; lastWord = Environment.TickCount64;
@@ -476,10 +511,12 @@ public sealed class ClaudeSession : IBrain, IDisposable
             }
             case "result":
             {
+                var signedOut = false;
                 if (ev["is_error"] is JsonValue v && v.TryGetValue<bool>(out var bad) && bad)
                 {
-                    var why = (string?)ev["result"] ?? "request failed";
-                    reply?.Finish(new BrainError("Claude: " + Core.Text.Prefix(why, 160)));
+                    var failed = Failure((string?)ev["result"] ?? "request failed");
+                    signedOut = failed.Code == "claude_signed_out";
+                    reply?.Finish(failed);
                 }
                 else
                 {
@@ -487,6 +524,8 @@ public sealed class ClaudeSession : IBrain, IDisposable
                     reply?.Finish();
                 }
                 reply = null; busy = false;
+                // A running Claude Code keeps the login it started with. After a sign-in in a terminal, only a new process sees it.
+                if (signedOut) { var old = process; process = null; input = null; Kill(old); }
                 // Old target lists only add delay and cost. Start clean.
                 if (turns >= 16 || stale) Renew();
                 Next();
@@ -516,6 +555,13 @@ public sealed class Tail
 
     public IReadOnlyList<string> Lines { get { lock (gate) return lines.ToList(); } }
 
+    /// <summary>The last error lines speak of signing in, so asking again cannot help until the owner signs in.</summary>
+    public bool SignedOut => Lines.Skip(Math.Max(0, Lines.Count - 2)).Any(Login);
+
+    private static bool Login(string l) => l.Contains("login", StringComparison.OrdinalIgnoreCase) || l.Contains("log in", StringComparison.OrdinalIgnoreCase)
+                                           || l.Contains("sign in", StringComparison.OrdinalIgnoreCase) || l.Contains("signed in", StringComparison.OrdinalIgnoreCase)
+                                           || l.Contains("auth", StringComparison.OrdinalIgnoreCase) || l.Contains("api key", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// What the owner sees when the process ended: the exit code and the last error lines, short. Without any error
     /// text a signed-out login is the usual reason.
@@ -526,9 +572,7 @@ public sealed class Tail
         var code = exitCode is { } c ? $" (exit code {c})" : "";
         if (last.Count == 0) return $"Claude stopped{code}. Open Claude Code and check you are signed in.";
         var why = Text.Prefix(string.Join(" | ", last), 220);
-        var login = last.Any(l => l.Contains("login", StringComparison.OrdinalIgnoreCase) || l.Contains("log in", StringComparison.OrdinalIgnoreCase)
-                                  || l.Contains("sign in", StringComparison.OrdinalIgnoreCase) || l.Contains("signed in", StringComparison.OrdinalIgnoreCase)
-                                  || l.Contains("auth", StringComparison.OrdinalIgnoreCase) || l.Contains("api key", StringComparison.OrdinalIgnoreCase));
+        var login = last.Any(Login);
         return $"Claude stopped{code}: {why}" + (login ? " Check you are signed in." : "");
     }
 }

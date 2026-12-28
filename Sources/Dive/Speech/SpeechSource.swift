@@ -53,7 +53,7 @@ final class LocalDictation: SpeechSource {
     init(locale: Locale, report: @escaping (SpeechUpdate) -> Void) throws {
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable,
             recognizer.supportsOnDeviceRecognition
-        else { throw DiveError("macOS cannot hear this language on this Mac yet. Set up Parakeet speech in the OsmoDive window, or add the language under Keyboard > Dictation.") }
+        else { throw DiveError("macOS cannot hear this language on this Mac yet. Set up Parakeet speech in the OsmoDive window, or add the language under Keyboard > Dictation.", code: "speech_language") }
         self.recognizer = recognizer
         self.report = report
         begin()
@@ -119,7 +119,7 @@ final class LocalDictation: SpeechSource {
         if let request {
             request.append(buffer)
         } else {
-            guard backlog.count < 64 else { throw DiveError("Speech recognition fell behind. Please try again.") }
+            guard backlog.count < 64 else { throw DiveError("Speech recognition fell behind. Please try again.", code: "speech_behind") }
             backlog.append(buffer)
         }
     }
@@ -250,11 +250,11 @@ final class StreamingTranscription: SpeechSource {
 
     func append(_ block: SpeechBlock) throws {
         let buffer = block.buffer
-        guard buffer.format == converter.inputFormat else { throw DiveError("The microphone changed. Restart voice.") }
+        guard buffer.format == converter.inputFormat else { throw DiveError("The microphone changed. Restart voice.", code: "mic_changed") }
         let rate = converter.outputFormat.sampleRate / converter.inputFormat.sampleRate
         let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * rate)) + 32
         guard let output = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: capacity) else {
-            throw DiveError("Couldn’t allocate a speech buffer.")
+            throw DiveError("Couldn’t allocate a speech buffer.", code: "speech_buffer")
         }
         var error: NSError?
         var sent = false
@@ -267,10 +267,10 @@ final class StreamingTranscription: SpeechSource {
             flag.pointee = .haveData
             return block.buffer
         }
-        guard status != .error, error == nil else { throw DiveError("Couldn’t convert microphone audio.") }
+        guard status != .error, error == nil else { throw DiveError("Couldn’t convert microphone audio.", code: "audio_convert") }
         guard output.frameLength > 0 else { return }
         guard case .enqueued = continuation?.yield(AnalyzerInput(buffer: output)) else {
-            throw DiveError("Speech recognition fell behind. Please repeat your request.")
+            throw DiveError("Speech recognition fell behind. Please repeat your request.", code: "speech_behind")
         }
     }
 

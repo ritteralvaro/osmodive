@@ -55,7 +55,7 @@ public final class ServerSession: Brain, @unchecked Sendable {
         let id = UUID()
         lock.withLock {
             work[id] = Task { [weak self] in
-                try? await self?.ask("App: none\nTargets:\n(none)\nRequest: reply done", nil, warm: true) { _ in }
+                try? await self?.once("App: none\nTargets:\n(none)\nRequest: reply done", nil, warm: true) { _ in }
                 self?.forget(id)
             }
         }
@@ -124,7 +124,16 @@ public final class ServerSession: Brain, @unchecked Sendable {
         return body
     }
 
-    private func ask(_ turn: String, _ picture: Glimpse?, warm: Bool = false, _ say: (String) -> Void) async throws {
+    /// A kept-alive connection the server already closed fails a POST at once, and URLSession does not send a POST twice by itself.
+    /// Nothing reached the model then, so one fresh try is safe. Once a line was given it never asks again: a step may have run.
+    private func ask(_ turn: String, _ picture: Glimpse?, _ say: (String) -> Void) async throws {
+        var said = false
+        do { try await once(turn, picture) { said = true; say($0) } } catch let e as URLError where e.code == .networkConnectionLost && !said {
+            try await once(turn, picture, say)
+        }
+    }
+
+    private func once(_ turn: String, _ picture: Glimpse?, warm: Bool = false, _ say: (String) -> Void) async throws {
         let kind = local ? await kind() : .not, native = kind != .not
         var r = URLRequest(url: native ? root.appendingPathComponent("api/chat") : url)
         r.httpMethod = "POST"
@@ -137,17 +146,17 @@ public final class ServerSession: Brain, @unchecked Sendable {
         // The server's own words are not shown: they can repeat part of a key.
         switch (answer as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200: break
-        case 400 where native: throw BrainError("The local model could not take this request. It may be too long for the model, or the model cannot chat.")
-        case 401, 403: throw BrainError("The AI server did not accept the key.")
-        case 402: throw BrainError("The AI account has no credit left.")
-        case 404: throw BrainError("The AI server does not have the model \(model).")
-        case 429: throw BrainError("The AI account reached its limit. Wait a little.")
-        case let code: throw BrainError("The AI server answered with error \(code).")
+        case 400 where native: throw BrainError("The local model could not take this request. It may be too long for the model, or the model cannot chat.", code: "local_too_long")
+        case 401, 403: throw BrainError("The AI server did not accept the key. Paste a new key in AI Model.", code: "api_key_rejected", canRetry: false)
+        case 402: throw BrainError("The AI account has no credit left. Add credit, or choose another AI model.", code: "api_no_credit", canRetry: false)
+        case 404: throw BrainError("The AI server does not have the model \(model). Pick another one in AI Model.", code: "api_no_model", canRetry: false)
+        case 429: throw BrainError("The AI account reached its limit. Wait a little.", code: "api_limit", canRetry: false)
+        case let code: throw BrainError("The AI server answered with error \(code).", code: "api_http_error")
         }
         var reply = Reply(), ended = false, thought = false, wrote = false
         func cut() -> BrainError {
-            thought && !wrote ? BrainError("The AI model spent its whole answer thinking. Pick a model that can skip thinking.")
-                : BrainError("The AI model's answer was cut off.")
+            thought && !wrote ? BrainError("The AI model spent its whole answer thinking. Pick a model that can skip thinking.", code: "api_only_thinking")
+                : BrainError("The AI model's answer was cut off.", code: "api_cut_off")
         }
         for try await line in bytes.lines {
             let data: String
@@ -157,7 +166,7 @@ public final class ServerSession: Brain, @unchecked Sendable {
                 if data == "[DONE]" { ended = true; break }
             }
             guard let row = try? JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String: Any] else { continue }
-            if row["error"] != nil { throw BrainError("The AI server stopped with an error.") }
+            if row["error"] != nil { throw BrainError("The AI server stopped with an error.", code: "api_stream_error") }
             let part: [String: Any]?, why: String?
             if native {
                 part = row["message"] as? [String: Any]
@@ -176,7 +185,7 @@ public final class ServerSession: Brain, @unchecked Sendable {
             }
         }
         // Half a line must never run as a step.
-        guard ended else { throw BrainError("The AI model's answer broke off.") }
+        guard ended else { throw BrainError("The AI model's answer broke off.", code: "api_broke_off") }
         reply.end().forEach(say)
     }
 
@@ -184,9 +193,9 @@ public final class ServerSession: Brain, @unchecked Sendable {
         guard let e = error as? URLError else { return error }
         switch e.code {
         case .cancelled: return CancellationError()
-        case .timedOut: return BrainError("The AI model took too long, so I stopped. Try again.")
-        case .cannotConnectToHost, .cannotFindHost: return BrainError("The AI server is not running or cannot be reached.")
-        default: return BrainError("The connection to the AI server failed.")
+        case .timedOut: return BrainError("The AI model took too long, so I stopped. Try again.", code: "api_timeout")
+        case .cannotConnectToHost, .cannotFindHost: return BrainError("The AI server is not running or cannot be reached.", code: "api_unreachable")
+        default: return BrainError("The connection to the AI server failed.", code: "api_connection_failed")
         }
     }
 

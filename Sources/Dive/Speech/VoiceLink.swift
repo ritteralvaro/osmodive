@@ -95,7 +95,7 @@ final class MonoAt {
             do {
                 let key = KeyStore.read(choice.provider.host)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 if key.isEmpty, choice.provider != .elevenlabs { throw VoiceError("Paste your \(choice.provider.company) API key first.") }
-                guard await AVCaptureDevice.requestAccess(for: .audio) else { throw DiveError("Enable Microphone for OsmoDive under Privacy & Security.") }
+                guard await AVCaptureDevice.requestAccess(for: .audio) else { throw DiveError("Enable Microphone for OsmoDive under Privacy & Security.", code: "mic_denied") }
                 var request: URLRequest
                 if choice.provider == .elevenlabs, !key.isEmpty {
                     let (data, response) = try await URLSession(configuration: .ephemeral).data(for: VoiceWire.signedURLRequest(agent: choice.agent, key: key))
@@ -292,7 +292,7 @@ final class MonoAt {
             input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
         }
         let format = input.outputFormat(forBus: 0)
-        guard format.channelCount > 0, format.sampleRate > 0, format.commonFormat == .pcmFormatFloat32 else { throw DiveError("Connect a microphone to continue.") }
+        guard format.channelCount > 0, format.sampleRate > 0, format.commonFormat == .pcmFormatFloat32 else { throw DiveError("Connect a microphone to continue.", code: "no_mic") }
         let player = AVAudioPlayerNode()
         engine.attach(player)
         playRate = codec.outputRate
