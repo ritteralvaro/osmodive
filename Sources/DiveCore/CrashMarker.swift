@@ -3,7 +3,7 @@ import Foundation
 
 /// The file that tells the next start whether this run ended the normal way. It holds the process id of the run that wrote it.
 /// A start that finds the file of a run that is still alive (a second copy) is not a crash, and leaves the file to its owner.
-public struct CrashMarker {
+public struct CrashMarker: Sendable {
     public enum Start: Equatable {
         /// No file: the last run quit normally, or this is the first run.
         case clean
@@ -15,9 +15,9 @@ public struct CrashMarker {
 
     public let url: URL
     private let pid: Int32
-    private let alive: (Int32) -> Bool
+    private let alive: @Sendable (Int32) -> Bool
 
-    public init(url: URL, pid: Int32 = getpid(), alive: @escaping (Int32) -> Bool = CrashMarker.sameAppRunning) {
+    public init(url: URL, pid: Int32 = getpid(), alive: @escaping @Sendable (Int32) -> Bool = CrashMarker.sameAppRunning) {
         self.url = url; self.pid = pid; self.alive = alive
     }
 

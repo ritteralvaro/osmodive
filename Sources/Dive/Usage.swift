@@ -25,7 +25,7 @@ import SwiftUI
     static var showNotice = false
     private static var bag = Set<AnyCancellable>()
     /// The crash marker: it holds this run's process id and goes only on a normal end (DiveCore/CrashMarker.swift).
-    private static let marker = CrashMarker(url: folder.appendingPathComponent("running"))
+    private nonisolated static let marker = CrashMarker(url: folder.appendingPathComponent("running"))
     private static var signals: [DispatchSourceSignal] = []
     private(set) static weak var engine: Engine?
     private static var begun = false
@@ -83,13 +83,18 @@ import SwiftUI
 
     /// Exits that are the owner's or the system's choice, not crashes: Support/install and the updater stop the old copy with
     /// SIGTERM, a closed terminal sends SIGHUP, and a log out or shut down can end the process before it quits.
-    /// Each one removes the marker and then quits the usual way.
+    /// Each one removes the marker and asks the main thread to quit the usual way. The handler runs off the main queue, so a
+    /// hung main thread cannot hold the signal: after 3 seconds the process exits anyway.
     private static func endOnSignals() {
         guard signals.isEmpty else { return }
         for number in [SIGTERM, SIGHUP, SIGINT] {
             signal(number, SIG_IGN)
-            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
-            source.setEventHandler { marker.end(); NSApp.terminate(nil) }
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .global(qos: .userInitiated))
+            source.setEventHandler {
+                marker.end()
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 3) { exit(0) }
+            }
             source.resume()
             signals.append(source)
         }
