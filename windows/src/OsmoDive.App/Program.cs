@@ -53,6 +53,8 @@ internal static class Program
         };
         app.Startup += (_, _) => main.Start();
         app.Exit += (_, _) => main.Dispose();
+        // Log off or shut down: Windows may end the process before Exit runs, so the crash marker goes first.
+        app.SessionEnding += (_, _) => Usage.Finish();
         var waiter = new Thread(() =>
         {
             while (signal.WaitOne()) app.Dispatcher.BeginInvoke(main.OpenSettings);
@@ -352,19 +354,29 @@ internal sealed class Main(Dispatcher ui) : IDisposable
 
     public void Dispose()
     {
-        SpeechSetup.Cancel("app_quit");
-        Updater?.Dispose();
-        Screen.RestoreAppAccessibility();
-        try { Engine?.Shutdown(); } catch (Exception e) { Log("shutdown", e); }
-        hooks?.Dispose();
-        speech?.Dispose();
-        if (messages is not null)
+        // Each step may throw (the microphone stop waits on a task). None may keep the crash marker from being removed,
+        // or the next start reports an unclean exit for a normal quit.
+        try
         {
-            UnregisterHotKey(messages.Handle, TypeHotkey);
-            WTSUnRegisterSessionNotification(messages.Handle);
-            messages.Dispose();
+            SpeechSetup.Cancel("app_quit");
+            Updater?.Dispose();
+            Screen.RestoreAppAccessibility();
+            try { Engine?.Shutdown(); } catch (Exception e) { Log("shutdown", e); }
+            try { hooks?.Dispose(); } catch (Exception e) { Log("hooks", e); }
+            try { speech?.Dispose(); } catch (Exception e) { Log("speech", e); }
+            if (messages is not null)
+            {
+                try
+                {
+                    UnregisterHotKey(messages.Handle, TypeHotkey);
+                    WTSUnRegisterSessionNotification(messages.Handle);
+                    messages.Dispose();
+                }
+                catch (Exception e) { Log("messages", e); }
+            }
+            RemoveTray();
         }
-        RemoveTray();
-        Usage.Finish();
+        catch (Exception e) { Log("dispose", e); }
+        finally { Usage.Finish(); }
     }
 }
