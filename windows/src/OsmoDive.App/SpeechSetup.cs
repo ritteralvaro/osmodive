@@ -117,6 +117,7 @@ internal static class SpeechSetup
                 if (progressNow?.Engine == engine) return running;
                 throw new DiveError("Another speech download is running. Wait for it or cancel it first.");
             }
+            cancelReason = "cancelled";
             cancel?.Dispose();
             cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
             error = null;
@@ -128,10 +129,12 @@ internal static class SpeechSetup
     }
 
     /// <summary>Stops a running install. What was downloaded stays for the next start.</summary>
-    public static void Cancel()
+    public static void Cancel(string reason = "cancelled")
     {
-        lock (gate) cancel?.Cancel();
+        lock (gate) { cancelReason = reason; cancel?.Cancel(); }
     }
+
+    private static string cancelReason = "cancelled";
 
     private static readonly HttpClient Http = MakeHttp();
 
@@ -193,7 +196,8 @@ internal static class SpeechSetup
         }
         catch (OperationCanceledException)
         {
-            if (fresh) Usage.Setup("speech", "failed", "cancelled", clock.Elapsed.TotalSeconds);
+            // "app_quit": OsmoDive was closed during the download. It resumes from the .part file at the next start.
+            if (fresh) Usage.Setup("speech", "failed", cancelReason, clock.Elapsed.TotalSeconds);
             lock (gate) progressNow = null;
             Raise();
             throw;
@@ -201,11 +205,20 @@ internal static class SpeechSetup
         catch (Exception e)
         {
             Native.Log("speech install", e);
-            Usage.Setup("speech", "failed", e.GetType().Name, clock.Elapsed.TotalSeconds);
+            var kind = e switch
+            {
+                DiveError d => SpeechModels.FailureKind(d.Message),
+                HttpRequestException => "network",
+                IOException or UnauthorizedAccessException when e is not FileNotFoundException => "disk_io",
+                InvalidDataException => "bad_archive",
+                _ => e.GetType().Name,
+            };
+            Usage.Setup("speech", "failed", kind, clock.Elapsed.TotalSeconds);
             var text = e switch
             {
                 DiveError d => d.Message,
-                HttpRequestException or IOException when e is not FileNotFoundException => "Could not download the speech model. Check the internet connection and try again; it goes on where it stopped.",
+                HttpRequestException => "Could not download the speech model. Check the internet connection and try again; it goes on where it stopped.",
+                IOException or UnauthorizedAccessException when e is not FileNotFoundException => "Could not save the speech model in " + ModelsFolder + ". Check free disk space and that antivirus is not blocking this folder, then try again.",
                 _ => "Could not install the speech model. Try again.",
             };
             lock (gate) error = text;

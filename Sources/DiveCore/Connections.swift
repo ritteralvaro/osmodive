@@ -42,11 +42,25 @@ public struct Connections: Equatable, Sendable {
     }
 
     /// `claude auth status` prints JSON with loggedIn. An older Claude Code without it counts as ready, as before.
+    /// The JSON is read as JSON, so spacing or a warning line before it does not change the answer.
     static func claudeState(_ path: String?) -> State {
         guard let path else { return .missing }
-        let out = output(path, ["auth", "status"])
-        if out.contains("\"loggedIn\": true") || out.contains("\"loggedIn\":true") { return .ready }
-        return out.contains("loggedIn") ? .signedOut : .ready
+        switch loggedIn(output(path, ["auth", "status"])) {
+        case true?: return .ready
+        case false?: return .signedOut
+        case nil: return .ready
+        }
+    }
+
+    /// The loggedIn value in what `claude auth status` printed, or nil when there is none.
+    static func loggedIn(_ out: String) -> Bool? {
+        if let start = out.firstIndex(of: "{"), let end = out.lastIndex(of: "}"), start < end,
+           let json = try? JSONSerialization.jsonObject(with: Data(out[start...end].utf8)) as? [String: Any],
+           let flag = json["loggedIn"] as? Bool { return flag }
+        // Not JSON: keep the old text match, so odd output does not turn a signed-in owner into a signed-out one.
+        if out.contains("\"loggedIn\": true") || out.contains("\"loggedIn\":true") { return true }
+        if out.contains("loggedIn") { return false }
+        return nil
     }
 
     /// Only a ChatGPT login counts. Codex signed in with an API key is not a ChatGPT plan.
@@ -79,6 +93,7 @@ public struct Connections: Equatable, Sendable {
             export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
             command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
             export PATH="$HOME/.local/bin:$PATH"
+            command -v claude >/dev/null || { echo "Claude Code did not install. Check your internet connection and press Set up again."; exit 1; }
             claude auth login
             echo; echo "Done. Go back to OsmoDive. You can close this window."
             """

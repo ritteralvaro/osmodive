@@ -352,7 +352,7 @@ internal sealed class Main(Dispatcher ui) : IDisposable
 
     public void Dispose()
     {
-        SpeechSetup.Cancel();
+        SpeechSetup.Cancel("app_quit");
         Updater?.Dispose();
         Screen.RestoreAppAccessibility();
         try { Engine?.Shutdown(); } catch (Exception e) { Log("shutdown", e); }

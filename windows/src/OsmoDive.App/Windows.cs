@@ -417,6 +417,7 @@ internal sealed class SettingsWindow : Window
 {
     private readonly Main main;
     private readonly bool welcome;
+    private Button? claudeSetUp;
     private readonly TextBlock claude = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
     private readonly TextBlock mic = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
     private readonly ComboBox micPick = new() { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 280 };
@@ -454,6 +455,10 @@ internal sealed class SettingsWindow : Window
         var check = new Button { Content = "Check again", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
         check.Click += (_, _) => _ = main.Engine.CheckClaude();
         claudeCard.Children.Add(check);
+        var setUpClaude = new Button { Content = "Set up Claude Code", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
+        setUpClaude.Click += (_, _) => main.Engine.OpenClaudeSetup();
+        claudeCard.Children.Add(setUpClaude);
+        claudeSetUp = setUpClaude;
         s.Children.Add(claudeCard.Parent as UIElement);
 
         var speechCard = Card("Speech");
@@ -602,6 +607,7 @@ internal sealed class SettingsWindow : Window
     {
         var e = main.Engine;
         claude.Text = e.Claude;
+        if (claudeSetUp is not null) claudeSetUp.Visibility = e.ClaudeReady || e.Claude.StartsWith("Checking", StringComparison.Ordinal) ? Visibility.Collapsed : Visibility.Visible;
         claude.Foreground = e.ClaudeReady ? Look.Good : e.Claude.StartsWith("Checking", StringComparison.Ordinal) ? Look.Soft : Look.Warn;
         typed.Text = main.TypeComboText;
         hooks.Text = main.HooksProblem ?? "";

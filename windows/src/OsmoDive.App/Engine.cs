@@ -174,12 +174,21 @@ internal sealed class Engine
         if (fast is null) return;
         var version = brainsVersion;
         var clock = Stopwatch.StartNew();
-        try
-        {
-            if (ClaudeSession.Executable() is null) { SetClaude(InstallText, false); Usage.Setup("claude_code", "failed", "not_installed"); return; }
-        }
-        catch (BrainError e) { SetClaude(e.Message, false); Usage.Setup("claude_code", "failed", "not_installed"); return; }
+        string? exe;
+        try { exe = ClaudeSession.Executable(); }
+        catch (BrainError e) { SetClaude(e.Message, false); Usage.Setup("claude_code", "failed", "not_installed"); _ = WatchClaude(version); return; }
+        if (exe is null) { SetClaude(InstallText, false); Usage.Setup("claude_code", "failed", "not_installed"); _ = WatchClaude(version); return; }
         SetClaude("Checking Claude Code for Windows", false);
+        // `claude auth status` answers at once and bills nothing. An explicit "not logged in" skips the slow first turn.
+        if (await ClaudeSetup.AuthStatus(exe) == false)
+        {
+            if (version != brainsVersion) return;
+            SetClaude("Claude Code is installed but not signed in. " + SignInText, false);
+            Usage.Setup("claude_code", "failed", "signed_out");
+            _ = WatchClaude(version);
+            return;
+        }
+        if (version != brainsVersion) return;
         // The second quick session has its own slow first turn. Spend it now too, alongside the check.
         if (spare is not null && !ReferenceEquals(spare, fast)) spare.Warm();
         try
@@ -190,8 +199,61 @@ internal sealed class Engine
             AppLog.Info("claude", $"ready in {(int)clock.Elapsed.TotalMilliseconds} ms");
             Usage.Setup("claude_code", "done");
         }
-        catch (BrainError e) { if (version != brainsVersion) return; SetClaude(e.Message + " " + SignInText, false); Usage.Setup("claude_code", "failed", "signed_out"); }
+        catch (BrainError e)
+        {
+            if (version != brainsVersion) return;
+            var kind = ClaudeSetup.FailureKind(e.Message);
+            SetClaude(ClaudeSetup.SuggestsSignIn(kind) ? e.Message + " " + SignInText : e.Message, false);
+            Usage.Setup("claude_code", "failed", kind);
+            _ = WatchClaude(version);
+        }
         catch (OperationCanceledException) { if (version != brainsVersion) return; SetClaude("Claude Code for Windows is installed", false); }
+    }
+
+    private bool watching;
+
+    /// <summary>
+    /// After a failed check, looks again every 5 seconds for 10 minutes, so the owner who installs or signs in does not
+    /// have to press anything. Stops when Claude is ready or the AI model changes. A cheap sign-in check runs first.
+    /// </summary>
+    private async Task WatchClaude(int version)
+    {
+        if (watching) return;
+        watching = true;
+        try
+        {
+            for (var i = 0; i < 120; i++)
+            {
+                await Task.Delay(5000);
+                if (version != brainsVersion || ClaudeReady) return;
+                string? exe = null;
+                try { exe = ClaudeSession.Executable(); } catch (BrainError) { }
+                if (exe is null) continue;
+                var state = await ClaudeSetup.AuthStatus(exe);
+                // An answer of "signed in", or a minute without any answer, is worth the full check.
+                if (state == true || (state is null && i % 12 == 11))
+                {
+                    await CheckClaude();
+                    if (ClaudeReady) return;
+                }
+            }
+        }
+        finally { watching = false; }
+    }
+
+    /// <summary>Opens a visible PowerShell that installs Claude Code (when it is missing) and signs in. The owner sees every command.</summary>
+    public void OpenClaudeSetup()
+    {
+        string? exe = null;
+        try { exe = ClaudeSession.Executable(); } catch (BrainError) { }
+        var command = "Write-Host 'OsmoDive: setting up Claude Code'; " + (exe is null ? ClaudeSetup.InstallCommand : ClaudeSetup.SignInCommand(exe))
+            + "; Write-Host ''; Write-Host 'Done. Go back to OsmoDive. You can close this window.'";
+        var info = new ProcessStartInfo("powershell.exe") { UseShellExecute = false };
+        info.ArgumentList.Add("-NoExit");
+        info.ArgumentList.Add("-EncodedCommand");
+        info.ArgumentList.Add(Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(command)));
+        try { Process.Start(info)?.Dispose(); }
+        catch (Exception e) { AppLog.Info("claude", "setup window failed: " + e.GetType().Name); }
     }
 
     private static string Explain(BrainError e)
