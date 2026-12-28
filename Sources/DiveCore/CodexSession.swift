@@ -15,7 +15,7 @@ public final class CodexSession: Brain, @unchecked Sendable {
     private static let tools: Set<String> = ["shell_tool", "unified_exec", "apps", "plugins", "browser_use", "browser_use_external", "computer_use", "in_app_browser",
                               "image_generation", "view_image", "multi_agent", "multi_agent_v2", "memories", "hooks", "goals", "tool_suggest",
                               "web_search_request", "web_search_cached", "standalone_web_search"]
-    private let model: String, effort: String, system: String, folder: URL, chosen: String?
+    private let model: String, effort: String, system: String, folder: URL, chosen: String?, limit: Duration
     private let queue = DispatchQueue(label: "dive.codex")
     private var process: Process?, input: FileHandle?
     private var buffer = Data()
@@ -23,10 +23,14 @@ public final class CodexSession: Brain, @unchecked Sendable {
     private var asked: [Int: ([String: Any]?, String?) -> Void] = [:]
     private var turns: [String: Turn] = [:]
     private var waiting: [(String, Glimpse?, Turn)] = []
+    /// Every request that has not ended, also while its thread is still starting. A request in no other list must still end.
+    private var open: [ObjectIdentifier: Turn] = [:]
 
     /// Without a given executable, Codex is looked for at each start, so installing it while OsmoDive runs works.
-    public init(model: String, effort: String, folder: URL, apps: [String] = [], executable: String? = nil) {
+    /// `stall` is how long a request may go without a word; tests make it short.
+    public init(model: String, effort: String, folder: URL, apps: [String] = [], executable: String? = nil, stall: Duration? = nil) {
         self.model = model.trimmingCharacters(in: .whitespacesAndNewlines); self.effort = effort; self.folder = folder; chosen = executable
+        limit = stall ?? .seconds(effort == "high" ? 60 : 25)
         system = Prompt.instructions(apps: apps) + Self.note
     }
 
@@ -58,6 +62,7 @@ public final class CodexSession: Brain, @unchecked Sendable {
             let t = Turn(out)
             queue.async {
                 do { try self.start() } catch { return out.finish(throwing: error) }
+                self.open[ObjectIdentifier(t)] = t
                 if self.ready { self.begin(turn, picture, t) } else { self.waiting.append((turn, picture, t)) }
                 self.watch(t)
             }
@@ -77,14 +82,14 @@ public final class CodexSession: Brain, @unchecked Sendable {
         if !model.isEmpty { thread["model"] = model }
         ask("thread/start", thread) { [weak self] result, error in
             guard let self else { return }
-            guard let id = (result?["thread"] as? [String: Any])?["id"] as? String else { return self.drop(t, BrainError(error ?? "ChatGPT did not start.")) }
+            guard let id = (result?["thread"] as? [String: Any])?["id"] as? String else { return self.drop(t, BrainError(error ?? "ChatGPT did not start.", code: "codex_thread_failed")) }
             let policy = result?["approvalPolicy"] as? String ?? "never", box = (result?["sandbox"] as? [String: Any])?["type"] as? String ?? "readOnly"
-            guard policy == "never", box == "readOnly" else { return self.drop(t, BrainError("Codex did not accept the safe settings, so I stopped.")) }
+            guard policy == "never", box == "readOnly" else { return self.drop(t, BrainError("Codex did not accept the safe settings, so I stopped.", code: "codex_unsafe_settings", canRetry: false)) }
             // Cancelled while the thread started: ask nothing, so none of the plan is used.
             if t.ended { return }
             self.turns[id] = t
             self.ask("turn/start", ["threadId": id, "input": image + [["type": "text", "text": text, "text_elements": []] as [String: Any]], "effort": self.effort]) { result, error in
-                guard let turn = (result?["turn"] as? [String: Any])?["id"] as? String else { return self.drop(t, BrainError(error ?? "ChatGPT did not start.")) }
+                guard let turn = (result?["turn"] as? [String: Any])?["id"] as? String else { return self.drop(t, BrainError(error ?? "ChatGPT did not start.", code: "codex_turn_failed")) }
                 t.id = turn
                 // It was cancelled while it started.
                 if self.turns[id] !== t { self.interrupt(id, turn) }
@@ -93,23 +98,30 @@ public final class CodexSession: Brain, @unchecked Sendable {
     }
 
     private func drop(_ t: Turn, _ error: Error?) {
-        t.ended = true
         waiting.removeAll { $0.2 === t }
         for (thread, one) in turns where one === t {
             turns[thread] = nil
             if !t.id.isEmpty { interrupt(thread, t.id) }
         }
-        t.reply.finish(throwing: error ?? CancellationError())
+        close(t, error ?? CancellationError())
+    }
+
+    /// The one place a request ends. Nil is a finished answer.
+    private func close(_ t: Turn, _ error: Error?) {
+        t.ended = true
+        open[ObjectIdentifier(t)] = nil
+        if let error { t.reply.finish(throwing: error) } else { t.reply.finish() }
     }
 
     private func interrupt(_ thread: String, _ turn: String) { ask("turn/interrupt", ["threadId": thread, "turnId": turn]) { _, _ in } }
 
     /// A stalled reply ends the request. Late steps must never run on a changed screen.
+    /// It watches until the request ends, also while its thread starts: a request in neither list used to lose its watch after one second.
     private func watch(_ t: Turn) {
         queue.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, self.turns.values.contains(where: { $0 === t }) || self.waiting.contains(where: { $0.2 === t }) else { return }
-            if t.last.duration(to: .now) < .seconds(self.effort == "high" ? 60 : 25) { return self.watch(t) }
-            self.drop(t, BrainError("ChatGPT took too long, so I stopped. Try again."))
+            guard let self, !t.ended else { return }
+            if t.last.duration(to: .now) < self.limit { return self.watch(t) }
+            self.drop(t, BrainError("ChatGPT took too long, so I stopped. Try again.", code: "codex_stalled"))
         }
     }
 
@@ -117,12 +129,14 @@ public final class CodexSession: Brain, @unchecked Sendable {
 
     private func start() throws {
         if process?.isRunning == true { return }
-        guard let path = chosen ?? Self.executable() else { throw BrainError("Codex is not installed. Install it and sign in with ChatGPT, or choose another AI model.") }
+        guard let path = chosen ?? Self.executable() else {
+            throw BrainError("Codex is not installed. Install it and sign in with ChatGPT, or choose another AI model.", code: "codex_missing", canRetry: false)
+        }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // Every feature Codex lists goes off, so a tool added in a later version is off as well.
         // Then Codex is asked again, and it only starts when the known tools really are off.
         let listed = Self.features(path, [])
-        guard listed["shell_tool"] != nil else { throw BrainError("This version of Codex is not supported. Update Codex and try again.") }
+        guard listed["shell_tool"] != nil else { throw BrainError("This version of Codex is not supported. Update Codex and try again.", code: "codex_unsupported", canRetry: false) }
         let disable = listed.keys.sorted().flatMap { ["--disable", $0] }
         let after = Self.features(path, disable)
         // Codex 0.179 lists unified_exec as on even after --disable, yet with shell_tool off a live check found no shell.
@@ -131,13 +145,13 @@ public final class CodexSession: Brain, @unchecked Sendable {
         let on = after.filter { $0.value && Self.tools.contains($0.key) && !(checked && $0.key == "unified_exec") }
         guard after["shell_tool"] == false, on.isEmpty else {
             let version = (Self.run(path, ["--version"]) ?? "this Codex").trimmingCharacters(in: .whitespacesAndNewlines)
-            throw BrainError("I could not switch off the tools in \(version) (\((on.keys.sorted() + (after["shell_tool"] == false ? [] : ["shell_tool"])).joined(separator: ", "))), so I did not start it. OsmoDive is checked with Codex 0.179.")
+            throw BrainError("I could not switch off the tools in \(version) (\((on.keys.sorted() + (after["shell_tool"] == false ? [] : ["shell_tool"])).joined(separator: ", "))), so I did not start it. OsmoDive is checked with Codex 0.179.", code: "codex_tools_on", canRetry: false)
         }
         guard let list = Self.run(path, disable + ["mcp", "list", "--json"]),
-              let servers = try? JSONSerialization.jsonObject(with: Data(list.utf8)) as? [[String: Any]] else { throw BrainError("I could not read the MCP servers in Codex, so I did not start it.") }
+              let servers = try? JSONSerialization.jsonObject(with: Data(list.utf8)) as? [[String: Any]] else { throw BrainError("I could not read the MCP servers in Codex, so I did not start it.", code: "codex_mcp_unreadable") }
         let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
         let names = servers.compactMap { $0["name"] as? String }.filter { !$0.isEmpty && $0.unicodeScalars.allSatisfy(plain.contains) }
-        guard names.count == servers.count else { throw BrainError("I could not switch off an MCP server in Codex, so I did not start it.") }
+        guard names.count == servers.count else { throw BrainError("I could not switch off an MCP server in Codex, so I did not start it.", code: "codex_mcp_name", canRetry: false) }
 
         let p = Process(), stdin = Pipe(), stdout = Pipe()
         p.executableURL = URL(fileURLWithPath: path)
@@ -151,20 +165,20 @@ public final class CodexSession: Brain, @unchecked Sendable {
             if data.isEmpty { handle.readabilityHandler = nil }
             self?.queue.async {
                 guard let self, let p, p === self.process else { return }
-                if data.isEmpty { self.teardown(BrainError("Codex stopped. Update Codex and try again.")) } else { self.read(data) }
+                if data.isEmpty { self.teardown(BrainError("Codex stopped. Update Codex and try again.", code: "codex_exited")) } else { self.read(data) }
             }
         }
         buffer = Data(); ready = false
-        try p.run()
+        do { try p.run() } catch { throw BrainError("Codex could not start. Reinstall it, or choose another AI model.", code: "codex_start_failed") }
         process = p; input = stdin.fileHandleForWriting
         ask("initialize", ["clientInfo": ["name": "osmodive", "title": "OsmoDive", "version": "0.4.0"], "capabilities": ["experimentalApi": true]]) { [weak self] result, error in
             guard let self else { return }
-            guard result != nil else { return self.teardown(BrainError(error ?? "Codex did not start.")) }
+            guard result != nil else { return self.teardown(BrainError(error ?? "Codex did not start.", code: "codex_start_failed")) }
             self.send(["method": "initialized", "params": [String: Any]()])
             self.ask("account/read", ["refreshToken": false]) { result, _ in
                 // An API key sign-in would cost money per request, which is not what was chosen.
                 guard (result?["account"] as? [String: Any])?["type"] as? String == "chatgpt" else {
-                    return self.teardown(BrainError("Codex is not signed in with ChatGPT. Run codex login in Terminal."))
+                    return self.teardown(BrainError("Codex is not signed in with ChatGPT. Run codex login in Terminal, then try again.", code: "codex_signed_out", canRetry: false))
                 }
                 self.ready = true
                 let next = self.waiting; self.waiting = []
@@ -174,10 +188,11 @@ public final class CodexSession: Brain, @unchecked Sendable {
     }
 
     private func teardown(_ error: Error) {
-        let old = process, open = Array(turns.values) + waiting.map(\.2)
+        // Also the requests whose thread was still starting: their answer can never come now.
+        let old = process, all = Array(open.values)
         process = nil; input = nil; ready = false; asked = [:]; turns = [:]; waiting = []
         if old?.isRunning == true { old?.terminate() }
-        open.forEach { $0.reply.finish(throwing: error) }
+        all.forEach { close($0, error) }
     }
 
     private func send(_ message: [String: Any]) {
@@ -209,7 +224,7 @@ public final class CodexSession: Brain, @unchecked Sendable {
             if let id = m["id"] {
                 // Codex asks for permission to use something. The answer is always no.
                 send(["id": id, "error": ["code": -32601, "message": "Not supported"] as [String: Any]])
-                if let t { drop(t, BrainError("ChatGPT tried to use a tool, so I stopped.")) }
+                if let t { drop(t, BrainError("ChatGPT tried to use a tool, so I stopped.", code: "codex_tool_use")) }
                 continue
             }
             guard let t else { continue }
@@ -217,7 +232,7 @@ public final class CodexSession: Brain, @unchecked Sendable {
             switch method {
             case "item/started":
                 let kind = (p["item"] as? [String: Any])?["type"] as? String ?? ""
-                if !Self.textOnly.contains(kind) { drop(t, BrainError("ChatGPT tried to use a tool, so I stopped.")) }
+                if !Self.textOnly.contains(kind) { drop(t, BrainError("ChatGPT tried to use a tool, so I stopped.", code: "codex_tool_use")) }
                 // A new message is a new line, so "see" and "see" never become "seesee".
                 else if kind == "agentMessage" { for line in t.lines.end() { t.said = true; t.reply.yield(line) } }
             case "item/agentMessage/delta":
@@ -226,18 +241,44 @@ public final class CodexSession: Brain, @unchecked Sendable {
                 // Codex may try again by itself. Once a step was given, a second try could repeat it.
                 if p["willRetry"] as? Bool == true, !t.said { t.lines = Reply(); continue }
                 if let no = Self.rejected(p["error"] as? [String: Any], model: model) { drop(t, no); continue }
-                drop(t, BrainError("ChatGPT: \(((p["error"] as? [String: Any])?["message"] as? String ?? "request failed").prefix(160))"))
+                let failed = Self.failure(p["error"] as? [String: Any], or: "request failed")
+                drop(t, failed)
+                if failed.code == "codex_signed_out" { teardown(failed) }
             case "turn/completed":
                 turns[thread] = nil
                 let turn = p["turn"] as? [String: Any]
                 if turn?["status"] as? String == "completed" {
                     t.lines.end().forEach { t.reply.yield($0) }
-                    t.reply.finish()
+                    close(t, nil)
                 } else if let no = Self.rejected(turn?["error"] as? [String: Any], model: model) {
-                    t.reply.finish(throwing: no)
-                } else { t.reply.finish(throwing: BrainError("ChatGPT: \(((turn?["error"] as? [String: Any])?["message"] as? String ?? "request stopped").prefix(160))")) }
+                    close(t, no)
+                } else {
+                    let failed = Self.failure(turn?["error"] as? [String: Any], or: "request stopped")
+                    close(t, failed)
+                    if failed.code == "codex_signed_out" { teardown(failed) }
+                }
             default: break
             }
+        }
+    }
+
+    /// Codex's own kind of error, from `codexErrorInfo`: a plain name, or an object with one key such as {"httpConnectionFailed": {...}}.
+    static func info(_ error: [String: Any]?) -> String? {
+        if let name = error?["codexErrorInfo"] as? String { return name }
+        return (error?["codexErrorInfo"] as? [String: Any])?.keys.sorted().first
+    }
+
+    /// A failed turn. The code comes from Codex's error kind, never from the message.
+    /// A signed-out login or a used-up plan fails the same way on every try, so those end the request at once.
+    static func failure(_ error: [String: Any]?, or fallback: String) -> BrainError {
+        let said = "ChatGPT: \((error?["message"] as? String ?? fallback).prefix(160))"
+        switch info(error) {
+        case "unauthorized": return BrainError("Codex is signed out of ChatGPT. Run codex login in Terminal, then try again.", code: "codex_signed_out", canRetry: false)
+        case "usageLimitExceeded": return BrainError(said + " Wait until it resets, or choose another AI model.", code: "codex_limit", canRetry: false)
+        case "contextWindowExceeded": return BrainError(said, code: "codex_context_full")
+        case "internalServerError", "httpConnectionFailed", "responseStreamConnectionFailed", "responseStreamDisconnected", "responseTooManyFailedAttempts", "serverOverloaded":
+            return BrainError(said, code: "codex_server")
+        default: return BrainError(said, code: "codex_error")
         }
     }
 

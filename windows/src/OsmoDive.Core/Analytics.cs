@@ -30,6 +30,36 @@ public static class Analytics
     private static Rule Token(int most) => new(Kind.Token, most);
     private static readonly Rule Int = new(Kind.Int), Bool = new(Kind.Bool);
 
+    /// <summary>
+    /// Why a request failed, as one fixed word picked where the error is thrown. Only these words can leave the PC:
+    /// never the error's message, and nothing built from what the owner said or what the screen or a server showed.
+    /// Keep this list the same as errorCodes in Sources/DiveCore/Analytics.swift (a Mac test checks it).
+    /// </summary>
+    public static readonly IReadOnlySet<string> ErrorCodes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        // Claude Code (the owner's Claude plan)
+        "claude_missing", "claude_shim_only", "claude_start_failed", "claude_prompt_file", "claude_signed_out", "claude_limit",
+        "claude_server", "claude_error", "claude_exited", "claude_stalled", "claude_reply_broke", "claude_write_failed",
+        // Codex (the owner's ChatGPT plan)
+        "codex_missing", "codex_unsupported", "codex_tools_on", "codex_mcp_unreadable", "codex_mcp_name", "codex_exited", "codex_start_failed",
+        "codex_signed_out", "codex_unsafe_settings", "codex_thread_failed", "codex_turn_failed", "codex_stalled", "codex_tool_use",
+        "codex_limit", "codex_context_full", "codex_server", "codex_error", "model_rejected",
+        // An API key or a local server
+        "api_bad_request", "api_key_rejected", "api_no_credit", "api_no_model", "api_limit", "api_http_error", "api_busy", "api_refused",
+        "api_cut_off", "api_broke_off", "api_only_thinking", "api_stream_error", "api_timeout", "api_unreachable", "api_connection_failed",
+        "local_too_long", "ai_bad_address", "ai_local_not_here", "ai_needs_https", "ai_no_key", "ai_no_model", "brain_other",
+        // The request itself
+        "request_before_failed", "pointer_moved", "no_front_app", "no_accessibility", "stuck", "stuck_after_miss", "too_long",
+        "unreadable_plan", "plan_broke_off", "out_of_tries", "out_of_tries_after_miss", "nothing_opened", "too_hard", "voice_click_refused",
+        "unnamed_app_refused", "safety_denied", "not_confirmed", "no_opener", "test_button", "test_other_app", "voice_unsaid_text",
+        "voice_key_refused", "voice_unsaid_site", "voice_unsaid_search", "admin_blocked", "focus_moved", "password_field", "key_missing",
+        // Devices and setup
+        "keychain_save", "camera_denied", "no_camera", "camera_unavailable", "no_screen", "no_face", "gaze_stopped", "gaze_poor", "gaze_rough",
+        "input_refused", "unknown_key", "speech_language", "speech_behind", "mic_changed", "speech_buffer", "audio_convert", "mic_denied",
+        "no_mic", "audio_behind", "audio_capture", "dive_other",
+
+    };
+
     /// <summary>Every property any event may carry, and what its value may look like.</summary>
     public static readonly IReadOnlyDictionary<string, Rule> Rules = new Dictionary<string, Rule>
     {
@@ -54,6 +84,7 @@ public static class Analytics
         ["first_response_ms"] = Int,
         ["lane"] = One("instant", "live", "plan", "strong"),
         ["error_type"] = Token(80),
+        ["error_code"] = new(Kind.OneOf, 0, ErrorCodes),
         ["frames"] = new(Kind.Frames),
         ["source"] = One("crash", "ui", "task", "unclean_exit", "exception"),
         ["fatal"] = Bool,
@@ -71,7 +102,7 @@ public static class Analytics
         ["osmodive_app_started"] = new HashSet<string> { "os", "os_version", "arch", "engine", "ai_provider", "language" },
         ["osmodive_setup_step"] = new HashSet<string> { "step", "status", "error_kind", "seconds" },
         ["osmodive_speech_engine"] = new HashSet<string> { "engine", "install_seconds", "load_ms" },
-        ["osmodive_task"] = new HashSet<string> { "outcome", "steps", "total_ms", "first_response_ms", "error_kind", "lane" },
+        ["osmodive_task"] = new HashSet<string> { "outcome", "steps", "total_ms", "first_response_ms", "error_kind", "error_code", "lane" },
         ["osmodive_error"] = new HashSet<string> { "error_type", "frames", "source", "fatal" },
         ["osmodive_settings_changed"] = new HashSet<string> { "setting", "value" },
         ["osmodive_daily_active"] = new HashSet<string>(),

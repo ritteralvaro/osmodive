@@ -84,7 +84,7 @@ final class Voice {
         let node = engine.inputNode
         let format = node.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0, format.commonFormat == .pcmFormatFloat32 else {
-            throw DiveError("Connect a microphone to continue.")
+            throw DiveError("Connect a microphone to continue.", code: "no_mic")
         }
         let locale = Locale(identifier: locale)
         let callback: (SpeechUpdate) -> Void = { [weak self] update in
@@ -107,7 +107,7 @@ final class Voice {
             source = try LocalDictation(locale: locale, report: callback)
         }
         guard format == node.outputFormat(forBus: 0) else {
-            throw DiveError("The microphone changed. Restart voice.")
+            throw DiveError("The microphone changed. Restart voice.", code: "mic_changed")
         }
         backendName = source?.name ?? ""
         let (blocks, continuation) = AsyncThrowingStream<SpeechBlock, Error>.makeStream(
@@ -121,7 +121,7 @@ final class Voice {
                     guard let self, id == self.generation else { return }
                     // Never act on stale audio after an extended UI stall.
                     guard ProcessInfo.processInfo.systemUptime - block.receivedAt < 0.50 else {
-                        throw DiveError("Audio processing fell behind. Please repeat your request.")
+                        throw DiveError("Audio processing fell behind. Please repeat your request.", code: "audio_behind")
                     }
                     try self.consume(block)
                 }
@@ -147,11 +147,11 @@ final class Voice {
                 when.isHostTimeValid && when.hostTime > 0
                 ? min(now, AVAudioTime.seconds(forHostTime: when.hostTime) + length) : now
             guard let block = SpeechBlock(buffer, time: timestamp) else {
-                target.finish(throwing: DiveError("Audio capture failed. Please try again."))
+                target.finish(throwing: DiveError("Audio capture failed. Please try again.", code: "audio_capture"))
                 return
             }
             if case .dropped = target.yield(block) {
-                target.finish(throwing: DiveError("Speech recognition fell behind. Please repeat your request."))
+                target.finish(throwing: DiveError("Speech recognition fell behind. Please repeat your request.", code: "speech_behind"))
             }
         }
     }

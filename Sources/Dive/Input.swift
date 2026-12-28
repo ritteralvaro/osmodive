@@ -15,7 +15,7 @@ enum Input {
     /// With a process, only that app can get the keys, whatever comes to the front meanwhile.
     private static func post(_ events: CGEvent?..., to pid: pid_t? = nil) throws {
         let ready = events.compactMap { $0 }
-        guard ready.count == events.count else { throw DiveError("macOS refused the input event.") }
+        guard ready.count == events.count else { throw DiveError("macOS refused the input event.", code: "input_refused") }
         for e in ready {
             e.setIntegerValueField(.eventSourceUserData, value: tag)
             if let pid { e.postToPid(pid) } else { e.post(tap: .cghidEventTap) }
@@ -33,7 +33,7 @@ enum Input {
     }
 
     @MainActor static func key(_ keys: [String]) throws {
-        guard let last = keys.last, let code = Keys.codes[last] else { throw DiveError("Unknown key.") }
+        guard let last = keys.last, let code = Keys.codes[last] else { throw DiveError("Unknown key.", code: "unknown_key") }
         let map: [String: CGEventFlags] = ["cmd": .maskCommand, "ctrl": .maskControl, "option": .maskAlternate, "shift": .maskShift, "fn": .maskSecondaryFn]
         let flags = keys.dropLast().reduce(into: CGEventFlags()) { $0.formUnion(map[$1] ?? []) }
         let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true), up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)

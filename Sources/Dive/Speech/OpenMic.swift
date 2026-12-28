@@ -69,7 +69,7 @@ final class Mono16 {
 
     func start(cancelEcho: Bool = true) async throws {
         stop()
-        guard await AVCaptureDevice.requestAccess(for: .audio) else { throw DiveError("Enable Microphone for OsmoDive under Privacy & Security.") }
+        guard await AVCaptureDevice.requestAccess(for: .audio) else { throw DiveError("Enable Microphone for OsmoDive under Privacy & Security.", code: "mic_denied") }
         if let other = await OtherMic.recording() { held = true; onHeld(other) } else { try capture(cancelEcho: cancelEcho) }
         aside = Task { [weak self] in
             var free = 0
@@ -114,7 +114,7 @@ final class Mono16 {
             echoCancelled = true
         }
         let format = node.outputFormat(forBus: 0)
-        guard format.channelCount > 0, format.sampleRate > 0, format.commonFormat == .pcmFormatFloat32 else { throw DiveError("Connect a microphone to continue.") }
+        guard format.channelCount > 0, format.sampleRate > 0, format.commonFormat == .pcmFormatFloat32 else { throw DiveError("Connect a microphone to continue.", code: "no_mic") }
         self.format = "\(format.channelCount) ch \(Int(format.sampleRate)) Hz"
         lastBlock = ProcessInfo.processInfo.systemUptime
         clear(); boundary = RoomEar(); resampler = Mono16()

@@ -19,7 +19,7 @@ enum KeyStore {
         let data = [kSecValueData as String: Data(key.utf8)]
         var status = SecItemUpdate(query(server) as CFDictionary, data as CFDictionary)
         if status == errSecItemNotFound { status = SecItemAdd(query(server).merging(data) { a, _ in a } as CFDictionary, nil) }
-        guard status == errSecSuccess else { throw DiveError("The key could not be saved in the keychain.") }
+        guard status == errSecSuccess else { throw DiveError("The key could not be saved in the keychain.", code: "keychain_save") }
     }
 }
 

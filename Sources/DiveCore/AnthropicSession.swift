@@ -89,9 +89,12 @@ public final class AnthropicSession: Brain, @unchecked Sendable {
     }
 
     /// A busy Anthropic gets one more try, but only before any step ran.
+    /// So does a kept-alive connection that Anthropic already closed: it fails a POST at once, and URLSession never sends a POST twice by itself.
     private func ask(_ turn: String, _ picture: Glimpse?, _ say: (String) -> Void) async throws {
         var said = false
-        do { try await once(turn, picture) { said = true; say($0) } } catch is Busy where !said {
+        do { try await once(turn, picture) { said = true; say($0) } } catch let e as URLError where e.code == .networkConnectionLost && !said {
+            try await once(turn, picture, say)
+        } catch is Busy where !said {
             try await Task.sleep(nanoseconds: UInt64((Self.retryAfter + Double.random(in: 0...0.5) * min(1, Self.retryAfter)) * 1e9))
             try await once(turn, picture, say)
         }
@@ -110,7 +113,7 @@ public final class AnthropicSession: Brain, @unchecked Sendable {
             if events.ended { break }
         }
         // Half a line must never run as a step.
-        guard events.ended else { throw BrainError("The AI model's answer broke off.") }
+        guard events.ended else { throw BrainError("The AI model's answer broke off.", code: "api_broke_off") }
         events.end().forEach(say)
     }
 
@@ -118,12 +121,12 @@ public final class AnthropicSession: Brain, @unchecked Sendable {
     static func check(_ status: Int, model: String) throws {
         switch status {
         case 200: return
-        case 400: throw BrainError("Anthropic did not take the request. Check the model name and the credit on your Anthropic account.")
-        case 401, 403: throw BrainError("Anthropic did not accept the API key.")
-        case 404: throw BrainError("Anthropic does not have the model \(model).")
-        case 429: throw BrainError("Your Anthropic account reached its limit. Wait a little.")
+        case 400: throw BrainError("Anthropic did not take the request. Check the model name and the credit on your Anthropic account.", code: "api_bad_request")
+        case 401, 403: throw BrainError("Anthropic did not accept the API key. Paste a new key in AI Model.", code: "api_key_rejected", canRetry: false)
+        case 404: throw BrainError("Anthropic does not have the model \(model). Pick another one in AI Model.", code: "api_no_model", canRetry: false)
+        case 429: throw BrainError("Your Anthropic account reached its limit. Wait a little.", code: "api_limit", canRetry: false)
         case 529: throw Busy()
-        case let code: throw BrainError("Anthropic answered with error \(code).")
+        case let code: throw BrainError("Anthropic answered with error \(code).", code: "api_http_error")
         }
     }
 
@@ -153,15 +156,18 @@ public final class AnthropicSession: Brain, @unchecked Sendable {
         return nil
     }
 
-    struct Busy: LocalizedError { var errorDescription: String? { "Anthropic is busy right now. Try again." } }
+    struct Busy: LocalizedError, CodedError {
+        var errorDescription: String? { "Anthropic is busy right now. Try again." }
+        var code: String { "api_busy" }
+    }
 
     private static func plain(_ error: Error) -> Error {
         guard let e = error as? URLError else { return error }
         switch e.code {
         case .cancelled: return CancellationError()
-        case .timedOut: return BrainError("Claude took too long, so I stopped. Try again.")
-        case .cannotConnectToHost, .cannotFindHost, .notConnectedToInternet: return BrainError("Anthropic cannot be reached. Check the internet connection.")
-        default: return BrainError("The connection to Anthropic failed.")
+        case .timedOut: return BrainError("Claude took too long, so I stopped. Try again.", code: "api_timeout")
+        case .cannotConnectToHost, .cannotFindHost, .notConnectedToInternet: return BrainError("Anthropic cannot be reached. Check the internet connection.", code: "api_unreachable")
+        default: return BrainError("The connection to Anthropic failed.", code: "api_connection_failed")
         }
     }
 }
@@ -185,14 +191,14 @@ struct MessageEvents {
             guard let why = (event["delta"] as? [String: Any])?["stop_reason"] as? String else { return [] }
             switch why {
             case "end_turn", "stop_sequence": stopped = true
-            case "refusal": error = BrainError("Claude declined this request.")
-            default: error = BrainError("The AI model's answer was cut off.")
+            case "refusal": error = BrainError("Claude declined this request.", code: "api_refused")
+            default: error = BrainError("The AI model's answer was cut off.", code: "api_cut_off")
             }
         case "message_stop":
-            if stopped { ended = true } else { error = BrainError("The AI model's answer was cut off.") }
+            if stopped { ended = true } else { error = BrainError("The AI model's answer was cut off.", code: "api_cut_off") }
         case "error":
             let kind = (event["error"] as? [String: Any])?["type"] as? String
-            error = kind == "overloaded_error" ? AnthropicSession.Busy() : BrainError("Anthropic stopped with an error. Try again.")
+            error = kind == "overloaded_error" ? AnthropicSession.Busy() : BrainError("Anthropic stopped with an error. Try again.", code: "api_stream_error")
         default: break
         }
         return []
