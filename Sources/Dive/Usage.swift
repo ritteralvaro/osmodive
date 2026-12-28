@@ -24,14 +24,16 @@ import SwiftUI
     /// The first-launch line shows until the window has been seen once.
     static var showNotice = false
     private static var bag = Set<AnyCancellable>()
-    private static var running: URL { folder.appendingPathComponent("running") }
+    /// The crash marker: it holds this run's process id and goes only on a normal end (DiveCore/CrashMarker.swift).
+    private static let marker = CrashMarker(url: folder.appendingPathComponent("running"))
+    private static var signals: [DispatchSourceSignal] = []
     private(set) static weak var engine: Engine?
     private static var begun = false
 
     static func start(_ engine: Engine) {
         self.engine = engine
         // A crash marker from a run that shared must not count as an unclean exit after a private run.
-        if !recorder.isEnabled { try? FileManager.default.removeItem(at: running) }
+        if !recorder.isEnabled { marker.discard() }
         showNotice = !defaults.bool(forKey: "analyticsNoticed") && recorder.isEnabled
         if recorder.isEnabled { defaults.set(true, forKey: "analyticsNoticed") }
         begin()
@@ -40,7 +42,7 @@ import SwiftUI
     /// Private mode or the switch changed: sends nothing more when off, and starts when sharing is allowed again.
     static func refresh() {
         recorder.setOptedIn(!testing && sharing)
-        if !recorder.isEnabled { try? FileManager.default.removeItem(at: running) }
+        if !recorder.isEnabled { marker.discard() }
         begin()
     }
 
@@ -48,12 +50,13 @@ import SwiftUI
     private static func begin() {
         guard !begun, recorder.isEnabled, let engine else { return }
         begun = true
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // Swift traps cannot be caught. A start after a run that never reached quit counts as one unclean exit.
-        if FileManager.default.fileExists(atPath: running.path) {
+        // A copy that is still running owns its file: that is a second start, not a crash.
+        if marker.begin() == .unclean {
             recorder.track("osmodive_error", ["error_type": "unclean_exit", "source": "unclean_exit", "fatal": true])
         }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: running.path, contents: nil)
+        endOnSignals()
         NSSetUncaughtExceptionHandler { e in
             Usage.recorder.record(now: "osmodive_error", ["error_type": e.name.rawValue, "frames": Analytics.frames(e.callStackSymbols), "source": "exception", "fatal": true])
         }
@@ -74,8 +77,25 @@ import SwiftUI
     }
 
     static func finish() {
-        try? FileManager.default.removeItem(at: running)
+        marker.end()
         recorder.finish()
+    }
+
+    /// Exits that are the owner's or the system's choice, not crashes: Support/install and the updater stop the old copy with
+    /// SIGTERM, a closed terminal sends SIGHUP, and a log out or shut down can end the process before it quits.
+    /// Each one removes the marker and then quits the usual way.
+    private static func endOnSignals() {
+        guard signals.isEmpty else { return }
+        for number in [SIGTERM, SIGHUP, SIGINT] {
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler { marker.end(); NSApp.terminate(nil) }
+            source.resume()
+            signals.append(source)
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { marker.end() }
+        }
     }
 
     static func setOptedIn(_ on: Bool) {
