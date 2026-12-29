@@ -650,7 +650,7 @@ internal sealed class Engine
             if (repeats >= 2)
             {
                 if (brain == strong) throw new DiveError(lastMiss ?? "I was not getting any further, so I stopped.", code: lastMiss is null ? "stuck" : "stuck_after_miss");
-                brain = strong!; j.Mark.Lane = "claude-strong"; repeats = 0;
+                brain = strong ?? throw new OperationCanceledException(); j.Mark.Lane = "claude-strong"; repeats = 0;
                 history.Add("stuck: the same steps changed nothing, so find another way"); Show(j, "Trying another way");
             }
             if (began.Elapsed > TimeSpan.FromMinutes(20)) throw new DiveError("That took over 20 minutes, so I stopped.", code: "too_long");
@@ -704,7 +704,7 @@ internal sealed class Engine
                         case Step.Take t: history.Add("failed: " + NotYet($"take {t.Id}")); again = true; break;
                         case Step.Hard:
                             if (brain == strong) throw new DiveError("That one is too hard for now.", code: "too_hard");
-                            brain = strong!; j.Mark.Lane = "claude-strong"; again = true; Show(j, "Thinking harder");
+                            brain = strong ?? throw new OperationCanceledException(); j.Mark.Lane = "claude-strong"; again = true; Show(j, "Thinking harder");
                             break;
                         case Step.Note n: history.Add("note: " + Prompt.Quote(n.Text, 600)); break;
                         case Step.Say s: Show(j, s.Text); j.Mark.Said = true; break;

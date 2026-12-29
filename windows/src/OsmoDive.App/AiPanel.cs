@@ -149,6 +149,8 @@ internal sealed class AiPanel : StackPanel
             var choice = Form();
             choice.Server();
             if (choice.Model.Length == 0) { Say("Choose a model first."); return; }
+            // The same choice again must not stop a running request.
+            if (choice == main.Settings.Model && key.Password.Trim().Length == 0) { _ = main.Engine.CheckAi(); return; }
             if (choice.Kind == ModelKind.Api)
             {
                 if (key.Password.Trim() is { Length: > 0 } typed) Secrets.Store.Set(choice.KeyName!, typed);

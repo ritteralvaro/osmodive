@@ -28,7 +28,8 @@ internal sealed class Secrets : ISecretStore
     {
         var path = PathFor(server);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path, ProtectedData.Protect(Encoding.UTF8.GetBytes(secret), null, DataProtectionScope.CurrentUser));
+        File.WriteAllBytes(path + ".tmp", ProtectedData.Protect(Encoding.UTF8.GetBytes(secret), null, DataProtectionScope.CurrentUser));
+        File.Move(path + ".tmp", path, overwrite: true);
     }
 
     public void Delete(string server)

@@ -343,6 +343,7 @@ public class ModelTests
 
     [Theory]
     [InlineData(401, false)]
+    [InlineData(403, true)]
     [InlineData(404, true)]
     public async Task AiCheckRefusesABadKeyButNotAServerWithoutAList(int status, bool ready)
     {
