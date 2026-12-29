@@ -510,7 +510,7 @@ internal sealed class SettingsWindow : Window
         }
 
         var startCard = Card("Startup");
-        var start = new CheckBox { Content = "Start at login", Foreground = Look.Ink, IsChecked = settings.StartAtLogin && !Login.TurnedOffInWindows, IsEnabled = Login.Available };
+        var start = new CheckBox { Content = "Start at login", Foreground = Look.Ink, IsChecked = Login.Available && settings.StartAtLogin && !Login.TurnedOffInWindows, IsEnabled = Login.Available };
         start.Checked += (_, _) => { settings.StartAtLogin = true; Login.Allow(); Login.Apply(true); main.Save(); };
         start.Unchecked += (_, _) => { settings.StartAtLogin = false; Login.Apply(false); main.Save(); };
         startCard.Children.Add(start);

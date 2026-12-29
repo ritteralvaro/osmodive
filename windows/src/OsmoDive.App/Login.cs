@@ -11,7 +11,8 @@ internal static class Login
     private const string Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private const string Name = "OsmoDive";
 
-    public static bool Available => StartAtLogin.Registrable(Environment.ProcessPath, Path.GetTempPath());
+    // GetFullPath turns a short name such as RUNNER~1 into the long one, so the temp folder is recognised.
+    public static bool Available => Environment.ProcessPath is { } exe && StartAtLogin.Registrable(Path.GetFullPath(exe), Path.GetFullPath(Path.GetTempPath()));
 
     public static bool TurnedOffInWindows
     {
@@ -29,7 +30,7 @@ internal static class Login
     /// <summary>Writes or removes the entry. Run at each start, so a moved or updated copy keeps the right path.</summary>
     public static void Apply(bool on)
     {
-        if (!Available) return;
+        if (on && !Available) return;
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(Run);
