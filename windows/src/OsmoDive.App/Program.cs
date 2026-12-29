@@ -283,12 +283,13 @@ internal sealed class Main(Dispatcher ui) : IDisposable
             Engine.Finish("No microphone. Check Windows Settings, Privacy, Microphone, and let desktop apps use it.", true);
             return;
         }
-        // Once, say plainly that Claude Code is missing or signed out, instead of failing after the words.
-        if (!warnedClaude && !Engine.ClaudeReady && !Engine.Claude.StartsWith("Checking", StringComparison.Ordinal))
+        // Once, say plainly that the AI is not ready, such as signed out or a server that is off, instead of failing after the words.
+        if (!warnedClaude && !Engine.AiReady && !Engine.AiStatus.StartsWith("Checking", StringComparison.Ordinal))
         {
             warnedClaude = true;
             speech.Stop(); micOn = false;
-            Engine.Finish(Engine.Claude, true);
+            Engine.Finish(Engine.AiStatus, true);
+            Engine.RecheckServer();
             return;
         }
         talkShown = true;

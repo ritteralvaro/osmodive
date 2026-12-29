@@ -65,9 +65,9 @@ internal sealed class Engine
     public bool Visible { get; private set; }
     public Phase Phase { get; private set; }
     public bool Running => job is not null;
-    /// <summary>What the settings window says about the Claude plan.</summary>
-    public string Claude { get; private set; } = "Checking Claude Code for Windows";
-    public bool ClaudeReady { get; private set; }
+    /// <summary>What the settings window says about the AI in use.</summary>
+    public string AiStatus { get; private set; } = "Checking the AI";
+    public bool AiReady { get; private set; }
     /// <summary>The owner stopped everything. Speech listens for this to drop the microphone.</summary>
     public event Action? Halted;
     /// <summary>Counts every stop. Words that were still being transcribed when it changed are dropped.</summary>
@@ -108,7 +108,7 @@ internal sealed class Engine
     private int brainsVersion;
 
     /// <summary>
-    /// Reads the installed apps (their names go in the AI's instructions), starts the AI and checks the Claude sign-in.
+    /// Reads the installed apps (their names go in the AI's instructions), starts the AI and checks it.
     /// The app names of the last start are kept in a file (<see cref="AppNameCache"/>), so Claude Code can start and spend
     /// its slow first turn while the apps are still being read. When the apps on this PC changed, the sessions start again
     /// with the new names. On the first start there is no file, and the AI starts after the apps, as before.
@@ -120,18 +120,13 @@ internal sealed class Engine
             var clock = Stopwatch.StartNew();
             var loading = Apps.LoadAsync();
             var cached = AppNameCache.Read(Path.Combine(BrainFolder, AppNameCache.FileName));
-            if (cached.Count > 0)
-            {
-                // A failure here is reported once the apps are read, by the start below.
-                try { UseBrains(cached); }
-                catch (BrainError) { cached.Clear(); }
-            }
+            if (cached.Count > 0) UseBrains(cached);
             var loaded = await loading;
             var appsMs = clock.Elapsed.TotalMilliseconds;
             var names = AppNameCache.Clean(loaded.Names);
             // Only the instructions matter: the same instructions mean the early sessions are the right ones.
             // Requests wait for apps (Handle), so no request can be using the early sessions when they are replaced here:
-            // apps is set only after the swap. UseBrains marks Claude as checking (not ready) until the new check ends.
+            // apps is set only after the swap. UseBrains marks the AI as checking (not ready) until the new check ends.
             var early = cached.Count > 0 && AppNameCache.SamePrompt(cached, names);
             if (!early && job is null) UseBrains(names);
             else if (!early) Native.Log("start", new InvalidOperationException("a request ran before the apps were read"));
@@ -140,11 +135,11 @@ internal sealed class Engine
             AppNameCache.Write(Path.Combine(BrainFolder, AppNameCache.FileName), names);
             AppLog.Info("start", $"apps read in {(int)appsMs} ms ({names.Count}); AI started {(early ? "before" : "after")} the apps");
         }
-        catch (BrainError e) { SetClaude(e.Message, false); }
+        catch (BrainError e) { SetAi(e.Message, false); }
         catch (Exception e)
         {
             Native.Log("start", e);
-            SetClaude("OsmoDive could not start. Quit it from the tray and open it again.", false);
+            SetAi("OsmoDive could not start. Quit it from the tray and open it again.", false);
         }
     }
 
@@ -155,39 +150,79 @@ internal sealed class Engine
         screen.Dispose();
     }
 
-    // ---- Claude ------------------------------------------------------------------------------------------------
+    // ---- the AI ------------------------------------------------------------------------------------------------
 
-    private void SetClaude(string text, bool ready) { Claude = text; ClaudeReady = ready; Changed?.Invoke(); }
+    private void SetAi(string text, bool ready) { AiStatus = text; AiReady = ready; Changed?.Invoke(); }
 
-    /// <summary>Starts new AI sessions with these app names, stops any earlier ones, and checks the Claude sign-in.</summary>
+    /// <summary>The app names the AI was last started with. Null until they are known.</summary>
+    private IReadOnlyList<string>? aiApps;
+
+    private bool UsesClaude => settings.Model.Kind == ModelKind.Claude;
+
+    /// <summary>The saved key of the API server. A local server never gets one.</summary>
+    private string? Key() => settings.Model.Kind == ModelKind.Api && settings.Model.KeyName is { } name ? Secrets.Store.Get(name) : null;
+
+    /// <summary>The owner chose another AI: stop what runs and start the new one.</summary>
+    public void ApplyModel()
+    {
+        if (job is not null) Halt();
+        if (aiApps is not null) UseBrains(aiApps);
+    }
+
+    /// <summary>Starts new AI sessions with these app names, stops any earlier ones, and checks the AI. A setup problem is shown, not thrown.</summary>
     private void UseBrains(IReadOnlyList<string> names)
     {
-        var old = (fast, spare, strong);
-        (fast, spare, strong) = settings.Model.Brains(BrainFolder, names, null);
+        aiApps = names;
         brainsVersion++;
-        old.fast?.Stop(); old.spare?.Stop(); old.strong?.Stop();
-        _ = CheckClaude();
+        fast?.Stop(); spare?.Stop(); strong?.Stop();
+        fast = spare = strong = null;
+        var key = Key();
+        if (settings.Model.Kind == ModelKind.Api && string.IsNullOrEmpty(key)) { SetAi(AiCheck.NoKeyText, false); return; }
+        try { (fast, spare, strong) = settings.Model.Brains(BrainFolder, names, key); }
+        catch (BrainError e) { SetAi(e.Message, false); return; }
+        _ = CheckAi();
+    }
+
+    public Task CheckAi()
+    {
+        // With nothing started there is a setup problem, such as a missing key. Starting again reads it anew.
+        if (fast is null) { if (aiApps is not null) UseBrains(aiApps); return Task.CompletedTask; }
+        return UsesClaude ? CheckClaude() : CheckServer();
+    }
+
+    /// <summary>A server that was off may be on by now. The Claude check is left alone, as it spends a turn of the plan.</summary>
+    public void RecheckServer() { if (!UsesClaude) _ = CheckAi(); }
+
+    private async Task CheckServer()
+    {
+        var version = brainsVersion;
+        SetAi("Checking the AI server", false);
+        var (ready, text) = await AiCheck.Server(settings.Model, Key());
+        if (version != brainsVersion) return;
+        SetAi(text, ready);
+        // Loads a local model into memory. An API server is never asked anything that costs.
+        if (ready) fast?.Warm();
     }
 
     /// <summary>
     /// Finds claude.exe, then spends the slow first turn now (the Mac warms the same way). A failure here means not installed
     /// or not signed in. The second quick session warms at the same time, as on the Mac, instead of after the check.
     /// </summary>
-    public async Task CheckClaude()
+    private async Task CheckClaude()
     {
         if (fast is null) return;
         var version = brainsVersion;
         var clock = Stopwatch.StartNew();
         string? exe;
         try { exe = ClaudeSession.Executable(); }
-        catch (BrainError e) { SetClaude(e.Message, false); Usage.Setup("claude_code", "failed", "not_installed"); _ = WatchClaude(version); return; }
-        if (exe is null) { SetClaude(InstallText, false); Usage.Setup("claude_code", "failed", "not_installed"); _ = WatchClaude(version); return; }
-        SetClaude("Checking Claude Code for Windows", false);
+        catch (BrainError e) { SetAi(e.Message, false); Usage.Setup("claude_code", "failed", "not_installed"); _ = WatchClaude(version); return; }
+        if (exe is null) { SetAi(InstallText, false); Usage.Setup("claude_code", "failed", "not_installed"); _ = WatchClaude(version); return; }
+        SetAi("Checking Claude Code for Windows", false);
         // `claude auth status` answers at once and bills nothing. An explicit "not logged in" skips the slow first turn.
         if (await ClaudeSetup.AuthStatus(exe) == false)
         {
             if (version != brainsVersion) return;
-            SetClaude("Claude Code is installed but not signed in. " + SignInText, false);
+            SetAi("Claude Code is installed but not signed in. " + SignInText, false);
             Usage.Setup("claude_code", "failed", "signed_out");
             _ = WatchClaude(version);
             return;
@@ -199,7 +234,7 @@ internal sealed class Engine
         {
             await foreach (var _ in fast.Lines("App: none\nTargets:\n(none)\nRequest: reply done")) { }
             if (version != brainsVersion) return;
-            SetClaude("Claude Code for Windows, signed in", true);
+            SetAi("Claude Code for Windows, signed in", true);
             AppLog.Info("claude", $"ready in {(int)clock.Elapsed.TotalMilliseconds} ms");
             Usage.Setup("claude_code", "done");
         }
@@ -207,14 +242,15 @@ internal sealed class Engine
         {
             if (version != brainsVersion) return;
             var kind = ClaudeSetup.FailureKind(e.Message);
-            SetClaude(ClaudeSetup.SuggestsSignIn(kind) ? e.Message + " " + SignInText : e.Message, false);
+            SetAi(ClaudeSetup.SuggestsSignIn(kind) ? e.Message + " " + SignInText : e.Message, false);
             Usage.Setup("claude_code", "failed", kind);
             _ = WatchClaude(version);
         }
-        catch (OperationCanceledException) { if (version != brainsVersion) return; SetClaude("Claude Code for Windows is installed", false); }
+        catch (OperationCanceledException) { if (version != brainsVersion) return; SetAi("Claude Code for Windows is installed", false); }
     }
 
-    private bool watching;
+    /// <summary>The version of the sessions being watched, or 0.</summary>
+    private int watching;
 
     /// <summary>
     /// After a failed check, looks again every 5 seconds for 10 minutes, so the owner who installs or signs in does not
@@ -222,14 +258,14 @@ internal sealed class Engine
     /// </summary>
     private async Task WatchClaude(int version)
     {
-        if (watching) return;
-        watching = true;
+        if (watching == version) return;
+        watching = version;
         try
         {
             for (var i = 0; i < 120; i++)
             {
                 await Task.Delay(5000);
-                if (version != brainsVersion || ClaudeReady) return;
+                if (version != brainsVersion || AiReady) return;
                 string? exe = null;
                 try { exe = ClaudeSession.Executable(); } catch (BrainError) { }
                 if (exe is null) continue;
@@ -238,11 +274,11 @@ internal sealed class Engine
                 if (state == true || (state is null && i % 12 == 11))
                 {
                     await CheckClaude();
-                    if (ClaudeReady) return;
+                    if (AiReady) return;
                 }
             }
         }
-        finally { watching = false; }
+        finally { if (watching == version) watching = 0; }
     }
 
     /// <summary>Opens a visible PowerShell that installs Claude Code (when it is missing) and signs in. The owner sees every command.</summary>
@@ -260,8 +296,9 @@ internal sealed class Engine
         catch (Exception e) { AppLog.Info("claude", "setup window failed: " + e.GetType().Name); }
     }
 
-    private static string Explain(BrainError e)
+    private string Explain(BrainError e)
     {
+        if (!UsesClaude) return e.Message;
         try { if (ClaudeSession.Executable() is null) return InstallText; }
         catch (BrainError cmd) { return cmd.Message; }
         return e.Message.Contains("signed in", StringComparison.OrdinalIgnoreCase) ? e.Message + " " + SignInText : e.Message;
@@ -368,7 +405,7 @@ internal sealed class Engine
         if (Question is not null) { Reply(YesWords.Contains(Router.Key(text))); return; }
         text = OpenTalk.Direct(text) ?? text;
         if (job is not null && OpenTalk.Kind(text) == OpenTalkKind.Stop) { Halt(); return; }
-        if (apps is null || fast is null || strong is null) { Finish(apps is null ? "OsmoDive is still starting. Try again in a moment." : Claude); return; }
+        if (apps is null || fast is null || strong is null) { Finish(apps is null ? "OsmoDive is still starting. Try again in a moment." : AiStatus); return; }
         if (job is not null)
         {
             // People repeat themselves when nothing seems to happen. Doing it twice could send a message twice.

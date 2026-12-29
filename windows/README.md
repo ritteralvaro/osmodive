@@ -8,9 +8,10 @@ OsmoDive is a Mac app first. This folder holds the Windows version, which is new
 
 ## What works
 
-- The first start opens a welcome window: Claude Code, the microphone, the talk key, the typed-box hotkey and speech setup, each with its state and a fix.
+- The first start opens a welcome window: the AI model, the microphone, the talk key, the typed-box hotkey and speech setup, each with its state and a fix.
 - Hold right Ctrl, speak, let go. Settings also offer right Alt, the Copilot key, Caps Lock and an Other key list with F13 to F24. Speech becomes text on this PC with Parakeet (Whisper is optional). Audio never leaves it. A quick right Ctrl shortcut (such as right Ctrl+C) never shows the pill.
 - Ctrl+Alt+Space (Ctrl+Space and others in settings), or the tray icon, opens a box to type a request. If another app holds the combo, the next free one is used and settings say which.
+- The AI is your Claude plan, a local model (Ollama, LM Studio) or an API key (OpenAI, OpenRouter, Gemini, or another https address). Keys are saved encrypted for your Windows account in `%AppData%\OsmoDive\keys`.
 - Open apps from the Start menu and the Microsoft Store, home folders, and websites in the default browser.
 - Click controls by number or name, type text, press keys and shortcuts, scroll, read the text in the front window.
 - Ask before risky steps (the default), or Never ask. Password fields and dangerous commands are refused in both.
@@ -26,7 +27,7 @@ OsmoDive is a Mac app first. This folder holds the Windows version, which is new
 - More than one request at a time. For now one runs and up to five wait.
 - Plans that start while you are still talking.
 - Hands-free listening, room voices, and "only after its name".
-- Local models, ChatGPT and API keys. For now only the Claude plan works.
+- A ChatGPT plan.
 
 Apps that run as administrator are out of reach: Windows blocks a normal app from controlling them, and OsmoDive says so.
 
@@ -48,7 +49,7 @@ Copies built before v0.6.0 have no update check: download the zip once by hand.
 
 - Windows 10 version 2004 or later, or Windows 11. x64 or ARM64.
 - .NET 10 Desktop Runtime, 10.0.16 or later: https://dotnet.microsoft.com/download/dotnet/10.0
-- Claude Code for Windows, signed in. In PowerShell run `irm https://claude.ai/install.ps1 | iex`, then run `claude` once and sign in. OsmoDive also finds a WinGet install, and an npm install when its package holds the native `claude.exe`. It never runs `claude.cmd`. Claude Code may need Git for Windows; OsmoDive passes the usual Git Bash path to it.
+- An AI: Claude Code, a local model or an API key. For Claude Code, signed in: in PowerShell run `irm https://claude.ai/install.ps1 | iex`, then run `claude` once and sign in. OsmoDive also finds a WinGet install, and an npm install when its package holds the native `claude.exe`. It never runs `claude.cmd`. Claude Code may need Git for Windows; OsmoDive passes the usual Git Bash path to it.
 - A microphone that desktop apps may use (Windows Settings, Privacy, Microphone).
 - Speech: Parakeet is the default (about 482 MB). It runs on the PC and is set up from the welcome window or settings. Whisper is optional and a smaller download. The talk key never downloads anything.
 
@@ -96,3 +97,7 @@ Use a Windows PC, or a Windows 11 ARM VM in Parallels or UTM. Check each one:
 15. Start OsmoDive a second time. The settings of the running one come to the front.
 16. Choose right Alt as the talk key, talk with it in Notepad. The menu bar does not open.
 17. Open the tray menu, Open logs. The folder with `app.log` opens.
+18. In settings pick Local model with Ollama running, press List models, then Use this model. It says "Ready to use" and a request works.
+19. Pick API key, paste a key, press List models and Use this model. A request works. `settings.json` and `app.log` do not contain the key.
+20. Paste a wrong key. It says the server did not accept it. Press Forget the saved key: it asks for a key.
+21. Start OsmoDive again. The same AI is still chosen. Pick Claude plan: it checks Claude Code again.

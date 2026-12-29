@@ -283,6 +283,7 @@ public sealed class ServerSession : IBrain, IDisposable
         try
         {
             using var response = await net.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new BrainError("The AI server did not accept the key. Paste a new key in AI Model.", code: "api_key_rejected", canRetry: false);
             if (response.StatusCode != HttpStatusCode.OK) throw new BrainError("The server did not list its models.");
             var data = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             var rows = (JsonNode.Parse(data) as JsonObject)?["data"] as JsonArray ?? new JsonArray();
@@ -290,7 +291,7 @@ public sealed class ServerSession : IBrain, IDisposable
         }
         catch (Exception e) when (e is not BrainError && e is not OperationCanceledException || e is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            throw e is OperationCanceledException ? new BrainError("The AI model took too long, so I stopped. Try again.") : Plain(e, cancellationToken);
+            throw e is OperationCanceledException ? new BrainError("The AI model took too long, so I stopped. Try again.", code: "api_timeout") : Plain(e, cancellationToken);
         }
     }
 }
