@@ -319,4 +319,48 @@ public class ModelTests
         Assert.Equal(new[] { "click 8", "done" }, r.Lines);
         Assert.Equal(ServerSession.LocalAnswer, JsonDocument.Parse(fake.Bodies["/v1/chat/completions"]).RootElement.GetProperty("max_tokens").GetInt32());
     }
+
+    private static ModelChoice Api => new(ModelKind.Api, "https://good.test/v1", "m");
+
+    [Fact]
+    public async Task AiCheckNeedsAKeyAndAModelBeforeAnyRequest()
+    {
+        var fake = new FakeServer(200, "{\"data\":[]}");
+        Assert.Equal((false, AiCheck.NoKeyText), await AiCheck.Server(Api, null, fake));
+        Assert.False((await AiCheck.Server(Api with { Model = " " }, "k", fake)).Ready);
+        Assert.Empty(fake.Seen);
+    }
+
+    [Fact]
+    public async Task AiCheckOnlyListsModels()
+    {
+        var fake = new FakeServer(200, "{\"data\":[{\"id\":\"m\"}]}");
+        Assert.True((await AiCheck.Server(Api, "k", fake)).Ready);
+        var seen = Assert.Single(fake.Seen);
+        Assert.Equal(HttpMethod.Get, seen.Method);
+        Assert.EndsWith("/v1/models", seen.RequestUri!.AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData(401, false)]
+    [InlineData(403, true)]
+    [InlineData(404, true)]
+    public async Task AiCheckRefusesABadKeyButNotAServerWithoutAList(int status, bool ready)
+    {
+        Assert.Equal(ready, (await AiCheck.Server(Api, "k", new FakeServer(status, ""))).Ready);
+    }
+
+    private sealed class DeadServer : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("refused");
+    }
+
+    [Theory]
+    [InlineData(ModelKind.Api, "https://good.test/v1")]
+    [InlineData(ModelKind.Local, "http://localhost:11434/v1")]
+    public async Task AiCheckSaysAnUnreachableServerIsNotReady(ModelKind kind, string address)
+    {
+        Assert.False((await AiCheck.Server(new ModelChoice(kind, address, "m"), "k", new DeadServer())).Ready);
+    }
 }

@@ -410,15 +410,14 @@ internal sealed class SpeechSetupPanel : StackPanel
 }
 
 /// <summary>
-/// Settings, and on first launch the welcome window: Claude Code, the microphone, the talk key, the typed-box hotkey,
+/// Settings, and on first launch the welcome window: the AI model, the microphone, the talk key, the typed-box hotkey,
 /// speech. Dark, in the pill's colours.
 /// </summary>
 internal sealed class SettingsWindow : Window
 {
     private readonly Main main;
     private readonly bool welcome;
-    private Button? claudeSetUp;
-    private readonly TextBlock claude = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+    private readonly AiPanel ai;
     private readonly TextBlock mic = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
     private readonly ComboBox micPick = new() { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 280 };
     private bool fillingMics;
@@ -445,21 +444,10 @@ internal sealed class SettingsWindow : Window
             s.Children.Add(Usage.Notice(welcome));
         }
 
-        var claudeCard = Card("Claude Code");
-        claudeCard.Children.Add(claude);
-        var link = new TextBlock { Margin = new Thickness(0, 6, 0, 0) };
-        var h = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("How to install Claude Code for Windows")) { Foreground = Look.Accent };
-        h.Click += (_, _) => Apps.Shell("https://code.claude.com/docs/en/setup");
-        link.Inlines.Add(h);
-        claudeCard.Children.Add(link);
-        var check = new Button { Content = "Check again", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
-        check.Click += (_, _) => _ = main.Engine.CheckClaude();
-        claudeCard.Children.Add(check);
-        var setUpClaude = new Button { Content = "Set up Claude Code", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
-        setUpClaude.Click += (_, _) => main.Engine.OpenClaudeSetup();
-        claudeCard.Children.Add(setUpClaude);
-        claudeSetUp = setUpClaude;
-        s.Children.Add(claudeCard.Parent as UIElement);
+        var aiCard = Card("AI model");
+        ai = new AiPanel(main);
+        aiCard.Children.Add(ai);
+        s.Children.Add(aiCard.Parent as UIElement);
 
         var speechCard = Card("Speech");
         speechCard.Children.Add(speech);
@@ -605,10 +593,7 @@ internal sealed class SettingsWindow : Window
 
     public void Refresh()
     {
-        var e = main.Engine;
-        claude.Text = e.Claude;
-        if (claudeSetUp is not null) claudeSetUp.Visibility = e.ClaudeReady || e.Claude.StartsWith("Checking", StringComparison.Ordinal) ? Visibility.Collapsed : Visibility.Visible;
-        claude.Foreground = e.ClaudeReady ? Look.Good : e.Claude.StartsWith("Checking", StringComparison.Ordinal) ? Look.Soft : Look.Warn;
+        ai.Refresh();
         typed.Text = main.TypeComboText;
         hooks.Text = main.HooksProblem ?? "";
         hooks.Visibility = main.HooksProblem is null ? Visibility.Collapsed : Visibility.Visible;
