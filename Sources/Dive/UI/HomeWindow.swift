@@ -391,11 +391,25 @@ private struct ActionsPage<M: DiveModel>: View {
 
 // MARK: - General
 
+private struct LoginToggle: View {
+    @State private var on = LoginItem.isOn
+    @State private var blocked = LoginItem.blocked
+    var body: some View {
+        ToggleRow(title: StartAtLogin.title, symbol: "power", tint: .green, detail: blocked ? StartAtLogin.blockedNote : StartAtLogin.note,
+                  isOn: Binding(get: { on }, set: { LoginItem.set($0); refresh() }))
+            // The owner can change it in System Settings while this page is open.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+            .onAppear { refresh() }
+    }
+    private func refresh() { on = LoginItem.isOn; blocked = LoginItem.blocked }
+}
+
 private struct GeneralPage: View {
     let trusted: Bool
     @AppStorage(MenuBarOnly.key) private var menuBarOnly = false
     var body: some View {
-        PageHeader(title: "General", line: "Menu bar, updates, privacy and permissions.")
+        PageHeader(title: "General", line: "Startup, menu bar, updates, privacy and permissions.")
+        if LoginItem.available { SettingsSection("Startup") { LoginToggle() } }
         SettingsSection("Menu bar") {
             ToggleRow(title: MenuBarOnly.title, symbol: "menubar.rectangle", tint: .dive, detail: MenuBarOnly.note, isOn: $menuBarOnly)
         }

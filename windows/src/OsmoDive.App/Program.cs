@@ -105,6 +105,7 @@ internal sealed class Main(Dispatcher ui) : IDisposable
     public void Start()
     {
         Usage.Start(Settings);
+        Try("start at login", () => Login.Apply(Settings.StartAtLogin));
         // Speech comes first so the warm-up starts at once, with the saved choices.
         Try("speech", () =>
         {

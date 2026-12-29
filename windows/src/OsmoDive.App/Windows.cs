@@ -509,6 +509,14 @@ internal sealed class SettingsWindow : Window
             s.Children.Add(modeCard.Parent as UIElement);
         }
 
+        var startCard = Card("Startup");
+        var start = new CheckBox { Content = "Start at login", Foreground = Look.Ink, IsChecked = settings.StartAtLogin && !Login.TurnedOffInWindows, IsEnabled = Login.Available };
+        start.Checked += (_, _) => { settings.StartAtLogin = true; Login.Allow(); Login.Apply(true); main.Save(); };
+        start.Unchecked += (_, _) => { settings.StartAtLogin = false; Login.Apply(false); main.Save(); };
+        startCard.Children.Add(start);
+        startCard.Children.Add(Note("OsmoDive opens in the tray when you sign in to Windows."));
+        s.Children.Add(startCard.Parent as UIElement);
+
         if (!welcome) s.Children.Add(UpdateCard.Build(main.Updater));
         s.Children.Add(Usage.Card(main));
         s.Children.Add(hooks);
