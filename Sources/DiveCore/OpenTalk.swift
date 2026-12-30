@@ -84,11 +84,21 @@ public enum OpenTalk: Equatable, Sendable {
         return opensApp(words) ? 0.6 : 0.8
     }
 
-    /// An open microphone hears other people and videos, so it can refuse a risky step but never approve one.
+    /// An open microphone hears other people and videos, so it can always refuse a risky step. Approving one is up to `answer`.
     public static func refuses(_ text: String, words: Spoken = .current) -> Bool {
         words.refusals.contains(plain(text)) || kind(text, words: words) == .stop
     }
 
-    /// A spoken yes to a question, from holding right Option only. The whole answer must be one of Words.approvals.
+    /// What words from the open microphone answer to a question: true is yes, false is no, nil is no answer.
+    /// A no always counts. A yes counts only when the owner allows it (`voiceYes`), when the words began after the question came up,
+    /// and with its name in front when it listens for its name only. Like every yes, it must be the whole answer.
+    public static func answer(_ text: String, voiceYes: Bool, after: Bool, nameOnly: Bool, words: Spoken = .current) -> Bool? {
+        let named = direct(text)
+        if refuses(text, words: words) || named.map({ refuses($0, words: words) }) == true { return false }
+        guard voiceYes, after, named != nil || !nameOnly else { return nil }
+        return approves(named ?? text, words: words) ? true : nil
+    }
+
+    /// A spoken yes to a question, from holding the talk key, or from the open microphone when `answer` allows it. The whole answer must be one of Words.approvals.
     public static func approves(_ text: String, words: Spoken = .current) -> Bool { words.approvals.contains(plain(text)) }
 }

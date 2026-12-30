@@ -367,6 +367,10 @@ private struct ActionsPage<M: DiveModel>: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
+            RowDivider()
+            ToggleRow(title: "Say yes out loud", symbol: "checkmark.bubble.fill", tint: .green,
+                      detail: "In hands-free, “yes” answers a question. Anyone the microphone hears can say it.",
+                      isOn: $engine.voiceYes)
         }
         SettingsSection("Screen") {
             ToggleRow(title: "Look at pictures", symbol: "photo.fill", tint: .indigo,

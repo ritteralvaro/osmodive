@@ -10,6 +10,8 @@ import SwiftUI
     func switchHandsFree(_ on: Bool)
     var nameOnly: Bool { get set }
     var asks: Bool { get set }
+    /// Hands-free takes a spoken yes. Off at first.
+    var voiceYes: Bool { get set }
     var eyes: Bool { get }
     func setEyes(_ on: Bool)
     func calibrate()
@@ -70,6 +72,7 @@ extension Engine: DiveModel {
     @Published var handsFree = false
     @Published var nameOnly = false
     @Published var asks = true
+    @Published var voiceYes = false
     @Published var eyes = false
     @Published var showEyes = false
     @Published var pictures = false

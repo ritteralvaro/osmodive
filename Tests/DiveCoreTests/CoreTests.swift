@@ -573,3 +573,19 @@ private func typicalMiss(_ fit: GazeFit, turn: Double, shift: Double) -> Double 
     #expect(!KeyOwner.ready(owner: nil, wanted: finder, ownerIsApp: false, alone: false))
     #expect(!KeyOwner.ready(owner: 30, wanted: finder, ownerIsApp: false, alone: false))
 }
+
+@Test func aSpokenYesCountsOnlyWhenTheOwnerAllowsIt() {
+    func answer(_ t: String, _ yes: Bool = true, after: Bool = true, name: Bool = false, l: String = "en") -> Bool? {
+        OpenTalk.answer(t, voiceYes: yes, after: after, nameOnly: name, words: .language(l))
+    }
+    #expect(answer("Yes.") == true && answer("OsmoDive, yes") == true && answer("Sim.", l: "pt") == true)
+    // Off at first. A no works all the same, also one that began before the question.
+    #expect(answer("Yes.", false) == nil && answer("No.", false) == false && answer("Stop", false, after: false) == false && answer("Não", false, l: "pt") == false)
+    // Said to someone else just before the question came up.
+    #expect(answer("Yes.", after: false) == nil)
+    // Only the whole answer counts: people and videos say these words all the time.
+    for t in ["yes and then we went home", "I said yes", "delete it", "okay", "sure thing"] { #expect(answer(t) == nil, "\(t)") }
+    #expect(answer("sim, eu acho que ele vem", l: "pt") == nil)
+    // Listening for its name only: a yes needs the name, a no does not.
+    #expect(answer("Yes.", name: true) == nil && answer("OsmoDive, yes", name: true) == true && answer("No.", name: true) == false)
+}
