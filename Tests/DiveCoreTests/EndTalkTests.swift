@@ -27,6 +27,16 @@ private func oldPause(_ text: String) -> Double {
     #expect(OpenTalk.pause(after: "Open Spotify and") == 2.2)
 }
 
+@Test func aQuestionTakesTheScreenTextAlong() {
+    for (code, texts) in [("en", ["What's the total?", "how much is the rent", "Can you read this?", "Summarize this page"]),
+                          ("pt", ["quanto ficou o aluguel", "o que essa mensagem diz", "Tem alguma reunião hoje?", "me resume a tela", "lê a primeira", "que horas são"]),
+                          ("es", ["cuánto cuesta", "¿Hay mensajes nuevos?"]), ("de", ["wie viel kostet das", "was steht hier"]), ("fr", ["combien ça coûte", "où est la facture"])] {
+        for t in texts { #expect(OpenTalk.asks(t, words: Spoken.language(code)), "\(t)") }
+    }
+    for t in ["Open Notes", "Search for whales", "Scroll down"] { #expect(!OpenTalk.asks(t, words: Spoken.language("en")), "\(t)") }
+    for t in ["abre o Safari", "procura baleias", "manda pra Ana"] { #expect(!OpenTalk.asks(t, words: Spoken.language("pt")), "\(t)") }
+}
+
 @Test func pauseKeepsTheEngineContract() {
     // Engine plans early only when the pause is under 1 s, so whole requests stay under it and unfinished ones stay over it.
     #expect(OpenTalk.pause(after: "Open Notes.") < 1 && OpenTalk.pause(after: "set a timer for 5") < 1 && OpenTalk.pause(after: "Play some jazz.") < 1 && OpenTalk.pause(after: "") == 0.8)

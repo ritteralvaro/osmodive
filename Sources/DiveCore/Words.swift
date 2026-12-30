@@ -248,6 +248,19 @@ public enum Words {
         "pt": ["e", "depois", "o", "a", "os", "as", "um", "uma", "de", "para", "com", "em", "ou", "mas", "meu"],
         "nl": ["en", "dan", "de", "het", "een", "naar", "voor", "met", "op", "of", "maar", "mijn"],
     ]
+    /// A sentence that starts with one of these asks something, so the answer is often on screen already. A question mark says the same in every language.
+    static let questions: ByLanguage = [
+        "en": ["what", "what s", "which", "who", "whose", "when", "where", "how", "why", "is there", "are there", "tell me", "read", "summarize", "sum up"],
+        "cs": ["co", "který", "která", "které", "kdo", "kdy", "kde", "kolik", "jak", "proč", "řekni mi", "přečti", "shrň"],
+        "sk": ["čo", "ktorý", "ktorá", "ktoré", "kto", "kedy", "kde", "koľko", "ako", "prečo", "povedz mi", "prečítaj", "zhrň"],
+        "de": ["was", "welche", "welcher", "welches", "wer", "wann", "wo", "wie", "warum", "gibt es", "sag mir", "lies", "fass zusammen"],
+        "pl": ["co", "który", "która", "które", "kto", "kiedy", "gdzie", "ile", "jak", "dlaczego", "powiedz mi", "przeczytaj", "podsumuj"],
+        "fr": ["que", "quoi", "quel", "quelle", "quels", "quelles", "qui", "quand", "où", "combien", "comment", "pourquoi", "qu est ce", "est ce que", "dis moi", "lis", "résume"],
+        "es": ["qué", "cuál", "cuáles", "quién", "cuándo", "dónde", "cuánto", "cuánta", "cuántos", "cuántas", "cómo", "por qué", "dime", "lee", "resume"],
+        "it": ["che", "cosa", "quale", "quali", "chi", "quando", "dove", "quanto", "quanta", "quanti", "quante", "come", "perché", "dimmi", "leggi", "riassumi"],
+        "pt": ["o que", "que", "qual", "quais", "quem", "quando", "onde", "cadê", "quanto", "quanta", "quantos", "quantas", "como", "por que", "me diz", "me fala", "me conta", "lê", "leia", "me lê", "resume", "resuma", "me resume"],
+        "nl": ["wat", "welke", "wie", "wanneer", "waar", "hoeveel", "hoe", "waarom", "is er", "zijn er", "vertel me", "lees", "vat samen"],
+    ]
     /// Words that open an app at the start of a sentence, for Live.
     static let openVerbs: ByLanguage = [
         "en": ["open", "launch"],
@@ -275,7 +288,7 @@ public enum Words {
 
 /// What the owner may say, in English and one more language: the language picked under Listening.
 public struct Spoken: Sendable {
-    let approvals, refusals, stops, offs, fillers, corrections, follows, unfinished, opens, joins, articles: Set<String>
+    let approvals, refusals, stops, offs, fillers, corrections, follows, unfinished, questions, opens, joins, articles: Set<String>
 
     init(_ code: String) {
         func words(_ list: Words.ByLanguage) -> Set<String> {
@@ -283,7 +296,7 @@ public struct Spoken: Sendable {
         }
         approvals = words(Words.approvals); refusals = words(Words.refusals); stops = words(Words.stops); offs = words(Words.offs)
         fillers = words(Words.fillers); corrections = words(Words.corrections); follows = words(Words.follows)
-        unfinished = words(Words.unfinished); opens = words(Words.openVerbs); joins = words(Words.joins); articles = words(Words.articles)
+        unfinished = words(Words.unfinished); questions = words(Words.questions); opens = words(Words.openVerbs); joins = words(Words.joins); articles = words(Words.articles)
     }
 
     private static let all: [String: Spoken] = Dictionary(uniqueKeysWithValues: SpeechLanguage.codes.map { ($0, Spoken($0)) })

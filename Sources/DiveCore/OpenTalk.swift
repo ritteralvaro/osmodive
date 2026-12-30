@@ -45,6 +45,11 @@ public enum OpenTalk: Equatable, Sendable {
         text.range(of: #"(?i)\b(this|that|these|those|here|there|pointing|looking at)\b"#, options: .regularExpression) != nil
     }
 
+    /// The owner asks something. What is on screen now often has the answer.
+    public static func asks(_ text: String, words: Spoken = .current) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") || starts(plain(text), words.questions)
+    }
+
     /// The owner is changing the work that is running, such as "no, the other one" or "stop, use Safari instead".
     public static func corrects(_ text: String, words: Spoken = .current) -> Bool {
         if starts(plain(text), words.corrections) { return true }
