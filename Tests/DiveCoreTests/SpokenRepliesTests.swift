@@ -269,17 +269,21 @@ private func talk(_ t: inout ProgressTalk, _ s: Double, acted: Bool = false, sur
     // The app in front is all it knows at first, and the first step often comes a moment later.
     #expect(talk(&t, 1.6, .looking("Safari")) == nil)
     #expect(talk(&t, 1.8, .web(site: "youtube", words: "whale songs")) == "Searching YouTube for whale songs.")
-    #expect(talk(&t, 5, .typing) == nil, "not two lines in a row")
+    #expect(talk(&t, 5, .typing) == nil && talk(&t, 5, own: "Reading the titles", .typing) == nil, "not two lines in a row")
     // The AI's own line says more than the step.
     #expect(talk(&t, 8, own: "Comparing the first two videos", .checking("Safari")) == "Comparing the first two videos.")
     // Never the same line twice.
     #expect(talk(&t, 18, own: "Comparing the first two videos.", .checking("Safari")) == "Checking Safari.")
     #expect(talk(&t, 33, .checking("Safari")) == nil && talk(&t, 39, .checking("Safari")) == "Still on it, in Safari.")
+    var often = ProgressTalk()
+    #expect(talk(&often, 2, .typing) != nil && talk(&often, 6, .checking("Safari")) == nil && talk(&often, 6, own: "Reading the titles", .checking("Safari")) == "Reading the titles.", "its own lines come sooner")
+    #expect(ProgressTalk.gap(3, own: true) < ProgressTalk.gap(3) && ProgressTalk.gap(40, own: true) == 15)
     #expect(ProgressTalk.gap(1) == 6 && ProgressTalk.gap(4) > 20 && ProgressTalk.gap(40) == 60, "a long job is told less and less often")
     var blind = ProgressTalk()
-    #expect(talk(&blind, 2.5, .looking("Notas"), "pt-BR") == "Vou ver no Notas.")
+    // With nothing done yet, no line claims a look, a search or an app.
+    #expect(talk(&blind, 2.4, .looking("Notas"), "pt-BR") == nil && talk(&blind, 2.5, .looking("Notas"), "pt-BR") == "Deixa eu ver.")
     var none = ProgressTalk()
-    #expect(talk(&none, 1.5) == "Let me look.")
+    #expect(talk(&none, 1.5) == nil && talk(&none, 2.5) == "Let me look.")
 }
 
 @Test func progressLinesAreShortAndNotFiller() {
@@ -290,9 +294,10 @@ private func talk(_ t: inout ProgressTalk, _ s: Double, acted: Bool = false, sur
     #expect(ProgressTalk.text(.clicking("Subscribe now to our newsletter and win a car"), "en-US") == nil)
     #expect(ProgressTalk.text(.web(site: "google", words: "the best place to see whales near me this winter"), "en-US") == "Opening Google.")
     #expect(ProgressTalk.text(.web(site: "google", words: "{b} test"), "en-US") == "Searching Google for {b} test.")
-    let all: [Doing] = [.looking("Notes"), .opening("Notes"), .web(site: "google", words: "whales"), .web(site: "example.com", words: ""), .typing, .clicking("Save"), .scrolling, .reading("Notes"),
+    let all: [Doing] = [.opening("Notes"), .web(site: "google", words: "whales"), .web(site: "example.com", words: ""), .typing, .clicking("Save"), .scrolling, .reading("Notes"),
                         .checking("Notes"), .screen, .windows, .notifications, .retrying, .harder]
     for l in SpeechLanguage.all {
+        #expect(ProgressTalk.text(.looking("Notes"), l.id) == nil, "a look before any step is no work to tell about")
         for d in all {
             let line = ProgressTalk.text(d, l.id)
             #expect(line != nil && !line!.contains("{"), "\(l.id) \(d)")
