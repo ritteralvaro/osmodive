@@ -529,3 +529,29 @@ private func fakeConfig(_ host: String, _ status: Int, _ body: String) -> URLSes
     #expect(CodexSession.rejected(nil, model: "gpt-5") == nil)
     #expect(!(ModelRejected(model: nil) as Error is BrainError))
 }
+
+/// The line for the owner comes in their language, only when asked for, and never before a step or in a reply that ends the request.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["DIVE_LIVE"] != nil)) func liveClaudeTellsWhatItDoes() async throws {
+    let s = ClaudeSession(model: "claude-sonnet-5-5", quick: true, folder: FileManager.default.temporaryDirectory, apps: ["Notes", "Safari", "Mail", "Calendar"])
+    defer { s.stop() }
+    _ = await collect(s, "App: none\nTargets:\n(none)\nRequest: reply done")
+    let page = [Target(role: "link", label: "Flights to Lisbon from €89"), Target(role: "link", label: "Flights to Lisbon from €74, one stop"), Target(role: "button", label: "Next page"), Target(role: "button", label: "Sort by price")]
+    let cases: [(String, String, [Target], [String])] = [
+        ("Safari", "acha o voo mais barato para Lisboa e escreve numa nota", page, []),
+        ("Safari", "acha o voo mais barato para Lisboa e escreve numa nota", page, ["clicked button \"Sort by price\"", "note: cheapest so far 74 euros, one stop"]),
+        ("Mail", "tem algum e-mail da Ana sobre a reunião de amanhã?", [Target(role: "search", label: "Search"), Target(role: "row", label: "Inbox")], []),
+        ("Finder", "find out when the next bus to the airport leaves and tell me", [Target(role: "window button", label: "close")], []),
+        ("Finder", "abre o Safari", [Target(role: "window button", label: "close")], []),
+    ]
+    for (app, request, targets, did) in cases {
+        for talks in [true, false] {
+            let began = ContinuousClock.now; var out: [String] = []
+            for try await l in s.lines(for: Prompt.turn(app: app, targets: targets, request: request, history: did, talks: talks)) { out.append(l) }
+            print("LIVE talk \(talks) \(request.prefix(40)) | \(out) | \(began.duration(to: .now))")
+            let steps = out.compactMap(Step.parse), at = steps.firstIndex { if case .now = $0 { true } else { false } }
+            #expect(talks || at == nil, "\(request)")
+            if let at { #expect(at < steps.count - 1 && steps.last != .done, "\(out)") }
+            if talks, let last = steps.last, [.look, .read].contains(last) { #expect(at != nil, "\(out)") }
+        }
+    }
+}

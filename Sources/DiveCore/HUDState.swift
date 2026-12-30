@@ -15,9 +15,11 @@ public struct HUDState: Equatable, Sendable {
     public var rows: [Line]
     /// The short name of the talk shortcut, for the hint.
     public var talkKey: String
+    /// The voice reads this line out, so all of it shows.
+    public var whole: Bool
 
-    public init(status: String, question: String? = nil, listening: Bool = false, handsFree: Bool = false, running: Bool = false, rows: [Line] = [], talkKey: String = TalkShortcut.standard.short) {
-        self.status = status; self.question = question; self.listening = listening; self.handsFree = handsFree; self.running = running; self.rows = rows; self.talkKey = talkKey
+    public init(status: String, question: String? = nil, listening: Bool = false, handsFree: Bool = false, running: Bool = false, rows: [Line] = [], talkKey: String = TalkShortcut.standard.short, whole: Bool = false) {
+        self.status = status; self.question = question; self.listening = listening; self.handsFree = handsFree; self.running = running; self.rows = rows; self.talkKey = talkKey; self.whole = whole
     }
 
     /// A question always wins, since it waits for the owner. Then the open key, then work in progress.
@@ -35,7 +37,7 @@ public struct HUDState: Equatable, Sendable {
 
     /// The main line as the overlay draws it. Replies and work lines are fitted to 15 words; a question and
     /// the owner's own words while listening are never shortened.
-    public var shown: String { phase == .message || phase == .working ? fits(title, words: 15) : title }
+    public var shown: String { !whole && (phase == .message || phase == .working) ? fits(title, words: 15) : title }
 
     /// The small line under the main one. Nil when the main line says it all.
     public var hint: String? {

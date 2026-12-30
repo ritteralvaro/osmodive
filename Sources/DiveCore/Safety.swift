@@ -223,7 +223,7 @@ public enum Safety {
             return .confirm("Press \(combo)?")
         case .open(let name): return checkOpen(app: name, bundle: "", alias: nil, request: "")
         case .web(let site, let query): return checkWeb(site, query, request: "")
-        case .scroll, .glide, .notifications, .back, .take, .look, .read, .see, .windows, .window, .note, .hard, .say, .done: return .allow
+        case .scroll, .glide, .notifications, .back, .take, .look, .read, .see, .windows, .window, .note, .now, .hard, .say, .done: return .allow
         }
     }
 }
