@@ -575,17 +575,30 @@ private func typicalMiss(_ fit: GazeFit, turn: Double, shift: Double) -> Double 
 }
 
 @Test func aSpokenYesCountsOnlyWhenTheOwnerAllowsIt() {
-    func answer(_ t: String, _ yes: Bool = true, after: Bool = true, name: Bool = false, l: String = "en") -> Bool? {
+    func answer(_ t: String, _ yes: Bool = true, after: Bool = true, name: Bool = false, l: String = "en") -> OpenTalk.Answer {
         OpenTalk.answer(t, voiceYes: yes, after: after, nameOnly: name, words: .language(l))
     }
-    #expect(answer("Yes.") == true && answer("OsmoDive, yes") == true && answer("Sim.", l: "pt") == true)
+    #expect(answer("Yes.") == .yes && answer("OsmoDive, yes") == .yes && answer("Sim.", l: "pt") == .yes)
     // Off at first. A no works all the same, also one that began before the question.
-    #expect(answer("Yes.", false) == nil && answer("No.", false) == false && answer("Stop", false, after: false) == false && answer("Não", false, l: "pt") == false)
+    #expect(answer("Yes.", false) == .nothing && answer("No.", false) == .no && answer("Stop", false, after: false) == .no && answer("Não", false, l: "pt") == .no)
     // Said to someone else just before the question came up.
-    #expect(answer("Yes.", after: false) == nil)
+    #expect(answer("Yes.", after: false) == .nothing)
     // Only the whole answer counts: people and videos say these words all the time.
-    for t in ["yes and then we went home", "I said yes", "delete it", "okay", "sure thing"] { #expect(answer(t) == nil, "\(t)") }
-    #expect(answer("sim, eu acho que ele vem", l: "pt") == nil)
+    for t in ["yes and then we went home", "I said yes", "delete it", "okay", "sure thing"] { #expect(answer(t) != .yes, "\(t)") }
+    #expect(answer("sim, eu acho que ele vem", l: "pt") != .yes)
     // Listening for its name only: a yes needs the name, a no does not.
-    #expect(answer("Yes.", name: true) == nil && answer("OsmoDive, yes", name: true) == true && answer("No.", name: true) == false)
+    #expect(answer("Yes.", name: true) == .nothing && answer("OsmoDive, yes", name: true) == .yes && answer("No.", name: true) == .no)
+}
+
+@Test func otherWordsChangeTheRequestThatAsks() {
+    func answer(_ t: String, held: Bool = false, after: Bool = true, name: Bool = false, l: String = "en") -> OpenTalk.Answer {
+        OpenTalk.answer(t, held: held, after: after, nameOnly: name, words: .language(l))
+    }
+    #expect(answer("no, the other one") == .instead && answer("não, era para abrir o Safari", l: "pt") == .instead)
+    #expect(answer("OsmoDive, open Safari") == .instead && answer("OsmoDive, open Safari", name: true) == .instead)
+    // It may be someone else in the room, so the AI decides and the question stays.
+    #expect(answer("that is the wrong window") == .maybe && answer("você está na janela errada", l: "pt") == .maybe && answer("no, the other one", after: false) == .maybe)
+    #expect(answer("that is the wrong window", name: true) == .nothing && answer("okay") == .nothing)
+    // With the talk key held, every word is the owner's.
+    #expect(answer("that is the wrong window", held: true) == .instead && answer("Yes", held: true) == .yes && answer("no", held: true) == .no && answer("um", held: true) == .no)
 }
