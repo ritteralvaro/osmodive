@@ -41,8 +41,16 @@ public enum OpenTalk: Equatable, Sendable {
     }
 
     /// The owner means the thing under the pointer.
-    public static func points(_ text: String) -> Bool {
-        text.range(of: #"(?i)\b(this|that|these|those|here|there|pointing|looking at)\b"#, options: .regularExpression) != nil
+    public static func points(_ text: String, words: Spoken = .current) -> Bool {
+        let said = " " + plain(text) + " "
+        return words.points.contains { said.contains(" " + $0 + " ") } || text.range(of: #"(?i)\b(this|that|these|those|here|there|pointing|looking at)\b"#, options: .regularExpression) != nil
+    }
+
+    public enum Pace: Sendable { case faster, slower }
+    /// Said while OsmoDive scrolls slowly.
+    public static func pace(_ text: String, words: Spoken = .current) -> Pace? {
+        let k = plain(text)
+        return words.faster.contains(k) ? .faster : words.slower.contains(k) ? .slower : nil
     }
 
     /// The owner is changing the work that is running, such as "no, the other one" or "stop, use Safari instead".
@@ -80,7 +88,7 @@ public enum OpenTalk: Equatable, Sendable {
         if spoken.unfinished.contains(last) { return 2.2 }
         let tail = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if tail.hasSuffix(",") || tail.hasSuffix("...") || tail.hasSuffix("\u{2026}") || tail.hasSuffix("-") { return 1.6 }
-        if needsObject.contains(last) { return 1.6 }
+        if needsObject.contains(last) || spoken.opens.contains(last) { return 1.6 }
         return opensApp(words) ? 0.6 : 0.8
     }
 

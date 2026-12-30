@@ -89,11 +89,19 @@ enum Input {
 @MainActor final class Apps {
     private var index: [String: URL] = [:]
     private(set) var names: [String] = []
+    /// The names in the owner's language, by app.
+    private(set) var local: [URL: String] = [:]
     private let alias = ["settings": "system settings", "files": "finder", "chrome": "google chrome", "code": "visual studio code",
                          "vs code": "visual studio code", "brave": "brave browser", "edge": "microsoft edge", "word": "microsoft word", "excel": "microsoft excel"]
 
-    init() {
-        let fm = FileManager.default, home = fm.homeDirectoryForCurrentUser
+    init() { load() }
+
+    /// Reads the installed apps. Again after the owner picks another language, since the names follow it.
+    func load() {
+        index = [:]; names = []; local = [:]
+        let fm = FileManager.default, home = fm.homeDirectoryForCurrentUser, spoken = SpeechLanguage.current
+        // English names are the ones on disk.
+        let language = spoken.code == "en" ? nil : spoken.id
         let roots = ["/System/Applications", "/System/Applications/Utilities", "/Applications", "/Applications/Utilities", home.path + "/Applications"]
         for root in roots {
             for name in (try? fm.contentsOfDirectory(atPath: root)) ?? [] where name.hasSuffix(".app") {
@@ -102,12 +110,21 @@ enum Input {
                 var shown = fm.displayName(atPath: url.path)
                 if shown.hasSuffix(".app") { shown.removeLast(4) }
                 index[String(name.dropLast(4)).searchKey] = url; index[shown.searchKey] = url
-                names.append(shown)
+                if let language, let own = AppNames.local(url, language: language), own.searchKey != shown.searchKey {
+                    local[url] = own
+                    // An app's name on disk wins over another app's translated name.
+                    if index[own.searchKey] == nil { index[own.searchKey] = url }
+                    names.append(own)
+                } else { names.append(shown) }
             }
         }
         index["finder"] = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
         index["safari"] = index["safari"] ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")
-        for f in ["Desktop", "Downloads", "Documents", "Pictures", "Movies"] { index[f.lowercased()] = home.appendingPathComponent(f) }
+        for f in ["Desktop", "Downloads", "Documents", "Pictures", "Movies"] {
+            let url = home.appendingPathComponent(f)
+            index[f.lowercased()] = url
+            if let language, let own = AppNames.folder(f, language: language), index[own.searchKey] == nil { index[own.searchKey] = url; local[url] = own }
+        }
         if let browser = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!) { index["browser"] = browser }
     }
 
@@ -117,7 +134,7 @@ enum Input {
     /// `exact` is false when only the start of the name matched.
     func find(_ spoken: String) -> (url: URL, exact: Bool)? {
         let key = spoken.searchKey.replacingOccurrences(of: " folder", with: "")
-        if let url = index[alias[key] ?? key] { return (url, true) }
+        if let url = index[alias[key] ?? (Spoken.current.settings.contains(OpenTalk.plain(spoken)) ? "system settings" : key)] { return (url, true) }
         let close = Set(index.filter { $0.key.hasPrefix(key + " ") }.values)
         return close.count == 1 ? close.first.map { ($0, false) } : nil
     }

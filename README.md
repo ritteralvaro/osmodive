@@ -126,11 +126,14 @@ OsmoDive listens in English unless you pick another language under Listening > L
 - **Live words while you talk come from macOS.** Only English comes installed for dictation on the Mac. Add your language under System Settings > Keyboard > Dictation and the words show while you speak. Until then, Parakeet writes the whole request when you let go of right Option.
 - **Safety in every language at once.** Buttons that send, pay, delete, buy, install or sign out ask first in English, Czech, Slovak, German, Polish, French, Spanish, Italian, Portuguese and Dutch, whatever language you speak, because apps show buttons in the language of your Mac. The lists are in `Sources/DiveCore/Words.swift`; additions are welcome.
 - **What you say counts in English and your language.** Spoken stop, stop listening, yes and no work in both. Other languages' words never count, so a Spanish "para" on TV does not stop an English speaker's work, and English behaves exactly as before. A spoken yes only ever answers while you hold right Option. Lone short words are the hardest thing for Parakeet v3, so "Stop" is the surest way to stop in any language.
-- The AI answers in the language you speak. Spoken replies use the best installed macOS voice for your language, or the voice you chose under Spoken replies.
-- More languages Parakeet v3 hears (Danish, Greek, Swedish, Ukrainian and others) can join with their words in `Words.swift`.
+- **The built-in commands work in your language**, at once and with no AI call: "abre uma nova aba no Safari", "scroll ein bisschen nach unten", "cherche jazz sur YouTube". English ones keep working. The words are in `Sources/DiveCore/CommandWords.swift`.
+- **Apps, home folders and System Settings answer to their name in your language**: "abre o app Notas" opens Notes, "abre a pasta Documentos" opens Documents.
+- The AI answers in the language you speak, and knows which language your Mac shows. The overlay's own lines and questions follow too (`Sources/DiveCore/Lines.swift`). The OsmoDive window is still in English.
+- Spoken replies use the best macOS voice for your language, or the voice you chose under Spoken replies.
+- More languages Parakeet v3 hears (Danish, Greek, Swedish, Ukrainian and others) can join with their words in `Words.swift`, `CommandWords.swift` and `Lines.swift`.
 
 ## Built-in voice commands
-These run at once, with no AI call. Risky keys still wait for your Yes in "Ask before risky steps". Everything else goes to your AI.
+These run at once, with no AI call. Risky keys still wait for your Yes in "Ask before risky steps". Everything else goes to your AI. They also work in the other languages OsmoDive listens in, see [Languages](#languages).
 
 - "Stop", "cancel", "never mind": stops every running request.
 - "Open Safari", "open the Notes app": opens or switches to an installed app.

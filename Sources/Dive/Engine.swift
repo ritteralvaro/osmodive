@@ -225,7 +225,7 @@ private final class NoBrain: Brain {
                 if best == self.ai { ModelChoice.saved = best } else { try? self.use(best) }
             }
         }
-        status = "Hold \(talkKey.shortcut.name) and speak"
+        status = Lines.say("Hold %@ and speak", talkKey.shortcut.name)
         if gaze.fit == nil { eyes = false }
         fast.warm()
         if spare !== fast { spare.warm() }
@@ -581,6 +581,9 @@ private final class NoBrain: Brain {
         voice.stop()
         voice.locale = new.id
         parakeet.use(new.model)
+        // The apps' names and the AI's instructions follow the language.
+        apps.load()
+        if !testing { try? start(ai) }
         if handsFree, !Parakeet.installed { setHandsFree(false, "Hands-free needs the speech model for \(new.name). Set it up in the OsmoDive window.") }
     }
 
@@ -640,9 +643,11 @@ private final class NoBrain: Brain {
         case .request:
             // While it scrolls for reading, new words are for now, not for later.
             if let slow = jobs.first(where: { $0.pace != nil }), let pace = slow.pace {
-                let word = (words ?? text).searchKey
-                if ["faster", "go faster", "a bit faster", "speed up"].contains(word) { slow.pace = min(400, pace * 1.6); return }
-                if ["slower", "go slower", "a bit slower", "slow down"].contains(word) { slow.pace = max(25, pace / 1.6); return }
+                switch OpenTalk.pace(words ?? text) {
+                case .faster?: slow.pace = min(400, pace * 1.6); return
+                case .slower?: slow.pace = max(25, pace / 1.6); return
+                case nil: break
+                }
             }
             if !running { stepAside() }
             handle(text, from: .now - .milliseconds(Int(quiet * 1000)))
@@ -722,6 +727,12 @@ private final class NoBrain: Brain {
 
     /// Changes the AI. The running request stops, and the conversation so far does not go to the new one.
     func use(_ choice: ModelChoice) throws {
+        try start(choice)
+        if !testing { ModelChoice.saved = choice }
+    }
+
+    /// New sessions for this choice, without saving it.
+    private func start(_ choice: ModelChoice) throws {
         if choice.kind == .api, KeyStore.read(choice.keyName)?.isEmpty ?? true { throw DiveError("Paste the API key for this server first.", code: "key_missing") }
         let new = try choice.brains(folder: Self.folder, apps: apps.names, key: choice.kind == .api ? KeyStore.read(choice.keyName) : nil)
         stop()
@@ -732,7 +743,6 @@ private final class NoBrain: Brain {
         ai = choice; aiProblem = nil
         fast.warm()
         if spare !== fast { spare.warm() }
-        if !testing { ModelChoice.saved = choice }
     }
 
     /// The AI sessions start again, such as after private mode changed what Claude Code may send. A running request stops.
@@ -817,7 +827,7 @@ private final class NoBrain: Brain {
         // Words from the owner's own key press are certainly for the one running request. An open microphone hears others too, so there the AI decides.
         let target = !queued && changes && others.count == 1 && (!handsFree || named != nil) ? others.first : nil
         guard target != nil || changes || jobs.count < Self.most else {
-            if waiting.count < 5 { waiting.append(text); show("Next: \(text)") }
+            if waiting.count < 5 { waiting.append(text); show(Lines.say("Next: %@", text)) }
             return
         }
         let after = !changes && OpenTalk.follows(text) ? jobs : [], started = queued ? .now : heardAt, at = queued ? .now : released
@@ -902,7 +912,7 @@ private final class NoBrain: Brain {
     /// Starts what was said while three were running. While a question is open, words would count as the answer.
     private func next() { while question == nil, !waiting.isEmpty, jobs.count < Self.most { handle(waiting.removeFirst(), queued: true) } }
 
-    private func refresh() { rows = jobs.count > 1 ? jobs.map { Row(id: $0.id, text: $0.line == $0.text ? $0.text : "\($0.text.prefix(44)): \($0.line)") } : [] }
+    private func refresh() { rows = jobs.count > 1 ? jobs.map { Row(id: $0.id, text: $0.line == $0.text ? $0.text : "\($0.text.prefix(44)): \(Lines.say($0.line))") } : [] }
 
     // MARK: several at once
 
@@ -976,7 +986,7 @@ private final class NoBrain: Brain {
         defer { job.wants = nil }
         var waited = false
         while jobs.contains(where: { $0 !== job && ($0.claim?.same(f) == true || ($0.id < job.id && $0.wants?.same(f) == true)) }) {
-            if !waited { waited = true; job.deciding = nil; show("Waiting for \(f.name)") }
+            if !waited { waited = true; job.deciding = nil; show(Lines.say("Waiting for %@", f.name)) }
             try await sleepMS(40)
         }
         try Task.checkCancellation()
@@ -1046,7 +1056,7 @@ private final class NoBrain: Brain {
         mark.ahead = ahead.at.map { job.released.duration(to: $0).ms }
         job.brain = ahead.guess.flatMap { $0.key == text.searchKey ? $0.brain : nil } ?? lease(not: ahead.guess?.brain)
         if !job.after.isEmpty {
-            show("After that: \(text)")
+            show(Lines.say("After that: %@", text))
             while !job.after.allSatisfy(\.ended) { try await sleepMS(40) }
             if job.after.contains(where: \.failed) { throw DiveError("Not done: the request before it failed.", code: "request_before_failed") }
             early = nil; show(text)
@@ -1434,7 +1444,7 @@ private final class NoBrain: Brain {
                         if let did = try await perform(step, in: free ? nil : shot) { history.append(did) } else { again = true }
                         if free { expect = expected(step) }
                         if testing, again { seenKeys.append("#\(job.id) round \(mark.rounds): moved before \(line.prefix(30))") }
-                        if mark.rounds > 3 { show("Step \(mark.steps): \(request.prefix(60))") }
+                        if mark.rounds > 3 { show(Lines.say("Step %@: %@", "\(mark.steps)", String(request.prefix(60)))) }
                     } catch let miss as Miss {
                         // One blocked step is not the end: tell the AI and let it find another way.
                         history.append("failed, try another way: \(miss.text)"); lastMiss = miss.text
@@ -1497,7 +1507,7 @@ private final class NoBrain: Brain {
         // Silence looked like a fault. Say that the words were heard and left alone.
         if mark.steps == 0, !mark.said {
             mark.ignored = true
-            show("Heard, not done: “\(request.prefix(60))”" + (handsFree ? ". Say “OsmoDive” first to make sure." : ""))
+            show(Lines.say("Heard, not done: “%@”", String(request.prefix(60))) + (handsFree ? ". " + Lines.say("Say “OsmoDive” first to make sure.") : ""))
         }
         log()
     }
@@ -1748,7 +1758,7 @@ private final class NoBrain: Brain {
             guard let (url, exact) = apps.find(name) else { throw Miss("I can't find an app called \(name).") }
             let real = url.deletingPathExtension().lastPathComponent
             try await settle(Safety.checkOpen(app: real, bundle: url.pathExtension == "app" ? Bundle(url: url)?.bundleIdentifier ?? "" : nil,
-                                                  alias: exact ? name : nil, request: ownerSaid))
+                                                  alias: exact ? name : nil, local: apps.local[url], request: ownerSaid))
             try Task.checkCancellation()
             mark.acted(since: job.released)
             try await apps.open(url)
