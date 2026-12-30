@@ -42,12 +42,13 @@ public enum Safety {
 
     /// `app` and `bundle` describe what was found on disk; `bundle` is nil for a folder.
     /// `alias` is set only for an exact match in the fixed name table, never for a guess from part of a name.
-    public static func checkOpen(app: String, bundle: String?, alias: String?, request: String) -> Verdict {
+    /// `local` is the app's own name in the owner's language, read from the app: "Notas" for Notes.
+    public static func checkOpen(app: String, bundle: String?, alias: String?, local: String? = nil, request: String) -> Verdict {
         let label = shown(app)
-        if hit(guardedApps, app) || bundle.map(runsCode) == true { return .confirm("Open \(label)?") }
+        if hit(guardedApps, app) || bundle.map(runsCode) == true { return .confirm(Lines.say("Open %@?", label)) }
         let said = " " + Router.key(request) + " "
-        let named = [app, alias ?? ""].map(Router.key).contains { !$0.isEmpty && said.contains(" " + $0 + " ") }
-        return named ? .allow : .confirm("Open \(label)? You did not name it.")
+        let named = [app, alias ?? "", local ?? ""].map(Router.key).contains { !$0.isEmpty && said.contains(" " + $0 + " ") }
+        return named ? .allow : .confirm(Lines.say("Open %@? You did not name it.", label))
     }
 
     /// Going to an open window. Words that point at one window count as naming it, since the AI works out which one that is.
@@ -91,7 +92,7 @@ public enum Safety {
         }
         let spoken = Router.key(query).split(separator: " ").allSatisfy(said.contains)
         if named, spoken { return .allow }
-        return .confirm(query.isEmpty ? "Open \(site)?" : "Search \(site) for “\(shown(query))”?")
+        return .confirm(query.isEmpty ? Lines.say("Open %@?", site) : Lines.say("Search %@ for “%@”?", site, shown(query)))
     }
 
     private static let safeCombos: Set<String> = ["cmd+l", "cmd+t", "cmd+f", "cmd+c", "cmd+a", "cmd+z", "cmd+shift+z", "cmd+s", "cmd+n", "cmd+r", "cmd+[", "cmd+]", "cmd+=", "cmd+-", "ctrl+tab", "ctrl+shift+tab", "shift+tab", "cmd+tab"]
@@ -158,8 +159,8 @@ public enum Safety {
         let to = fields.first { Router.key($0.0.label).hasPrefix("to") && !$0.1.trimmingCharacters(in: .whitespaces).isEmpty }.map { plain($0.1, 60) }
         let text = fields.filter { body($0.0) }.map(\.1).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.max { $0.count < $1.count }.map { plain($0, 60) }
         switch (to, text) {
-        case let (t?, b?): return "To \(t): “\(b)”"
-        case let (t?, nil): return "To \(t)"
+        case let (t?, b?): return Lines.say("To %@", t) + ": “\(b)”"
+        case let (t?, nil): return Lines.say("To %@", t)
         case let (nil, b?): return "“\(b)”"
         default: return nil
         }
@@ -176,16 +177,16 @@ public enum Safety {
         switch step {
         case .click:
             guard let target else { return .deny("That control is gone.") }
-            if target.label.isEmpty { return .confirm("Click a \(target.role) with no name?") }
+            if target.label.isEmpty { return .confirm(Lines.say("Click a %@ with no name?", target.role)) }
             let ask = risky(target.label) || (runsCode(bundle) && runs(target.label))
-            return ask ? .confirm("Click “\(shown(String(target.label.prefix(60))))”?") : .allow
+            return ask ? .confirm(Lines.say("Click “%@”?", shown(String(target.label.prefix(60))))) : .allow
         case .point(_, _, let name):
             // The AI chose the name from a picture, so what macOS knows about that place counts as well.
             let names = [name, target?.label ?? ""]
-            if names.contains(where: { risky($0) || (runsCode(bundle) && runs($0)) }) { return .confirm("Click “\(shown(String(name.prefix(60))))”?") }
+            if names.contains(where: { risky($0) || (runsCode(bundle) && runs($0)) }) { return .confirm(Lines.say("Click “%@”?", shown(String(name.prefix(60))))) }
             // A real name that shares no word with the AI's name belongs to something around the place.
             let words = Set(Router.key(name).split(separator: " "))
-            if words.isDisjoint(with: Router.key(target?.label ?? "").split(separator: " ")) { return .confirm("Click “\(shown(String(name.prefix(60))))”? Only the AI can name it, from the picture.") }
+            if words.isDisjoint(with: Router.key(target?.label ?? "").split(separator: " ")) { return .confirm(Lines.say("Click “%@”? Only the AI can name it, from the picture.", shown(String(name.prefix(60))))) }
             return .allow
         case .type(_, let text):
             if (target ?? focus)?.role == "password" { return .deny("I never type into password fields.") }
@@ -195,25 +196,25 @@ public enum Safety {
             if runsCode(bundle) {
                 if text.count > 300 { return .deny("That is too much text to check for this app.") }
                 if text.unicodeScalars.contains(where: hidden) { return .deny("I only type one plain line at a time in this app.") }
-                return .confirm("Type this here? \(text)")
+                return .confirm(Lines.say("Type this here? %@", text))
             }
-            if text.contains(where: \.isNewline) { return .confirm("Type several lines? Line breaks can send a message.") }
+            if text.contains(where: \.isNewline) { return .confirm(Lines.say("Type several lines? Line breaks can send a message.")) }
             return .allow
         case .key(let keys):
             let combo = (Keys.modifiers.filter(keys.contains) + keys.filter { !Keys.modifiers.contains($0) }).joined(separator: "+")
             if combo == "cmd+v" {
-                return !runsCode(bundle) && focus?.isField == true ? .allow : .confirm("Paste here? It can run or send something.")
+                return !runsCode(bundle) && focus?.isField == true ? .allow : .confirm(Lines.say("Paste here? It can run or send something."))
             }
             // Cmd+R runs the program in code apps.
             if safeCombos.contains(combo) && !(combo == "cmd+r" && runsCode(bundle)) || keys.allSatisfy(safeKeys.contains) { return .allow }
             if combo == "return" {
                 // The role comes from the search subrole. Labels are app text and never decide.
                 if !runsCode(bundle), focus?.role == "search" { return .allow }
-                return .confirm("Press Return? It can send or submit.")
+                return .confirm(Lines.say("Press Return? It can send or submit."))
             }
             // Outside a text field a single key can be an app shortcut.
             if keys.count == 1, combo != "forwarddelete", !runsCode(bundle), focus?.isField == true { return .allow }
-            return .confirm("Press \(combo)?")
+            return .confirm(Lines.say("Press %@?", combo))
         case .open(let name): return checkOpen(app: name, bundle: "", alias: nil, request: "")
         case .web(let site, let query): return checkWeb(site, query, request: "")
         case .scroll, .glide, .notifications, .back, .take, .look, .read, .see, .windows, .window, .note, .hard, .say, .done: return .allow

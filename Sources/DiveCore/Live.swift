@@ -29,6 +29,7 @@ public enum Live {
             while i < words.count, !joins.contains(plain[i]), i == from || !verbs.contains(words[i]) { i += 1 }
             var name = Array(words[from..<i])
             if name.last == "app" { name.removeLast() }
+            if let app = spoken.app, let first = name.first, name.count > 1, Words.fold(first).range(of: "^(?:\(app))$", options: .regularExpression) != nil { name.removeFirst() }
             if name.isEmpty || name.count > 4 { return leads }
             leads.append(Lead(name.joined(separator: " "), closed: i < words.count))
         }
