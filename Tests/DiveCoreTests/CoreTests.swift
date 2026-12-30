@@ -520,6 +520,9 @@ private func typicalMiss(_ fit: GazeFit, turn: Double, shift: Double) -> Double 
     #expect(!Safety.keepsQuestion(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.Terminal", words: ["type hello in the terminal and press return", ""]))
     #expect(Safety.check(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.Terminal") != .allow, "Ask first still asks")
     #expect(Safety.keepsQuestion(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.MobileSMS", words: ["type hello", ""]))
+    // Chat boxes in AI apps send on Return, and a document only starts a new line.
+    #expect(Safety.keepsQuestion(.key(["return"]), target: nil, focus: screen, bundle: "com.anthropic.claudefordesktop", words: ["type hello", ""]))
+    #expect(!Safety.keepsQuestion(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.Notes", words: ["type hello", ""]))
     // The question that stays shows the recipient and the start of the message.
     let ask = Safety.detailed(Safety.check(.click(1), target: send, focus: nil, bundle: "com.apple.mail"), Safety.sendDetail([(Target(role: "field", label: "To:"), "Bob"), (body, "hi")]))
     #expect(ask.inMode(asks: true) == .confirm("Click “Send”? To Bob: “hi”") && ask.inMode(asks: false) == .allow)

@@ -100,7 +100,7 @@ public enum OpenTalk: Equatable, Sendable {
     public static func goesOn(_ text: String, after before: String, gap: Double, words: Spoken = .current) -> Bool {
         guard gap >= 0, kind(text, words: words) == .request, !corrects(text, words: words), !follows(text, words: words) else { return false }
         // It plainly stopped half way, so the rest may take a while.
-        if pause(after: before, words: words) >= 1 { return gap < 6 }
+        if pause(after: before, words: words) >= 1 { return gap < 3 }
         // A new command is a second request, and both can run at the same time.
         return gap < 2.5 && !Clauses.begins(text)
     }

@@ -415,7 +415,7 @@ private final class NoBrain: Brain {
             guard self.ahead.id == id else { return }
             let places = self.places(text)
             let turn = Prompt.turn(app: seen.app, targets: seen.targets, request: text, history: self.ahead.did, openMic: self.handsFree && !direct, pointing: note, talk: self.recent,
-                                   windows: places, screens: places == nil ? [] : Look.screens(), pictures: self.pictures, talks: self.talks)
+                                   windows: places, screens: places == nil ? [] : Look.screens(), pictures: self.pictures)
             self.ahead.guess = Guess(key: key, shot: seen, brain: self.fast, lines: self.fast.lines(for: turn), places: places)
         }
     }
@@ -946,9 +946,8 @@ private final class NoBrain: Brain {
                 guard self.talks, !self.handsFree || self.mic.echoCancelled,
                       self.jobs.count == 1, self.question == nil, !self.listening, self.quietUntil < .now, !self.speaker.isSpeaking else { continue }
                 // Heard means the AI has answered, so the words were a request and not talk in the room.
-                let own = j.next.flatMap { $0.at.duration(to: .now) < .seconds(12) ? $0.words : nil }
                 guard let line = talk.line(at: j.released.duration(to: .now).ms / 1000, acted: j.mark.first != nil, sure: j.direct || !self.handsFree || j.mark.brain != nil,
-                                           own: own, doing: j.doing, request: j.text, language: self.language.id) else { continue }
+                                           own: nil, doing: j.doing, request: j.text, language: self.language.id) else { continue }
                 self.speaker.sayProgress(line, language: self.language.id)
                 j.told = line
                 Self.$current.withValue(j) { self.show(line) }
@@ -1367,7 +1366,7 @@ private final class NoBrain: Brain {
         var budget = NextTurn(allowed: ai.earlyTurns)
         func ask(for shot: Shot, picture: Glimpse?) -> String {
             Prompt.turn(app: shot.app, targets: shot.targets, request: request, history: Prompt.recent(history), openMic: handsFree && !named, text: text, pointing: pointing, talk: recent, others: job.owner != nil ? [] : jobs.filter { o in o !== job && !job.after.contains { $0 === o } }.map { "#\($0.id) \(Prompt.quote($0.text, 160)) (now: \(Prompt.quote($0.line, 80)))" },
-                        windows: windows, screens: windows == nil ? [] : Look.screens(), pictures: pictures && job.looks < Glimpse.most, picture: picture, talks: talks)
+                        windows: windows, screens: windows == nil ? [] : Look.screens(), pictures: pictures && job.looks < Glimpse.most, picture: picture)
         }
         let began = ContinuousClock.now, awakeFor = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Working on a request")
         defer {

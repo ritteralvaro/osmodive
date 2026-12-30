@@ -39,14 +39,15 @@ private func oldPause(_ text: String) -> Double {
 @Test func aSentenceCutByAPauseIsOneRequest() {
     let en = Spoken.language("en"), pt = Spoken.language("pt")
     #expect(OpenTalk.goesOn("place to see whales", after: "Search for the best", gap: 1.4, words: en))
-    #expect(OpenTalk.goesOn("place to see whales", after: "Search for the", gap: 4, words: en), "it plainly stopped half way")
+    #expect(OpenTalk.goesOn("place to see whales", after: "Search for the", gap: 2.8, words: en), "it plainly stopped half way")
+    #expect(!OpenTalk.goesOn("place to see whales", after: "Search for the", gap: 4, words: en), "too late to be the same sentence")
     #expect(!OpenTalk.goesOn("place to see whales", after: "Search for the best", gap: 4, words: en))
     #expect(!OpenTalk.goesOn("Open Notes", after: "Play some jazz", gap: 1.4, words: en), "a second command runs beside the first")
     #expect(!OpenTalk.goesOn("then send it", after: "Write to Anna", gap: 1.4, words: en))
     #expect(!OpenTalk.goesOn("no, the other one", after: "Click the button", gap: 1.4, words: en))
     #expect(!OpenTalk.goesOn("stop", after: "Search for the", gap: 1.4, words: en) && !OpenTalk.goesOn("okay", after: "Search for the", gap: 1.4, words: en))
     #expect(!OpenTalk.goesOn("place to see whales", after: "Search for the", gap: -1, words: en), "words that began before the others ended")
-    #expect(OpenTalk.goesOn("ele entendeu", after: "o texto na tela está diferente do que", gap: 3, words: pt))
+    #expect(OpenTalk.goesOn("ele entendeu", after: "o texto na tela está diferente do que", gap: 2.8, words: pt))
 }
 
 @Test func pauseKeepsTheEngineContract() {

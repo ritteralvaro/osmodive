@@ -284,7 +284,7 @@ private func talk(_ t: inout ProgressTalk, _ s: Double, acted: Bool = false, sur
     var t = ProgressTalk()
     // The app in front is all it knows at first, and the first step often comes a moment later.
     #expect(talk(&t, 1.6, .looking("Safari")) == nil)
-    #expect(talk(&t, 1.8, .web(site: "youtube", words: "whale songs")) == "Searching YouTube for whale songs.")
+    #expect(talk(&t, 1.8, .web(site: "youtube", words: "whale songs")) == "Opening YouTube.")
     #expect(talk(&t, 5, .typing) == nil && talk(&t, 5, own: "Reading the titles", .typing) == nil, "not two lines in a row")
     // The AI's own line says more than the step.
     #expect(talk(&t, 8, own: "Comparing the first two videos", .checking("Safari")) == "Comparing the first two videos.")
@@ -309,8 +309,8 @@ private func talk(_ t: inout ProgressTalk, _ s: Double, acted: Bool = false, sur
     // Long names from the screen stay out, and braces in one are only text.
     #expect(ProgressTalk.text(.clicking("Subscribe now to our newsletter and win a car"), "en-US") == nil)
     #expect(ProgressTalk.text(.web(site: "google", words: "the best place to see whales near me this winter"), "en-US") == "Opening Google.")
-    #expect(ProgressTalk.text(.web(site: "google", words: "{b} test"), "en-US") == "Searching Google for {b} test.")
-    let all: [Doing] = [.opening("Notes"), .web(site: "google", words: "whales"), .web(site: "example.com", words: ""), .typing, .clicking("Save"), .scrolling, .reading("Notes"),
+    #expect(ProgressTalk.text(.clicking("Invoice from Bob"), "en-US") == nil, "labels on screen are never read aloud")
+    let all: [Doing] = [.opening("Notes"), .web(site: "google", words: "whales"), .web(site: "example.com", words: ""), .typing, .scrolling, .reading("Notes"),
                         .checking("Notes"), .screen, .windows, .notifications, .retrying, .harder]
     for l in SpeechLanguage.all {
         #expect(ProgressTalk.text(.looking("Notes"), l.id) == nil, "a look before any step is no work to tell about")

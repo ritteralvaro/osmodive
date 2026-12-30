@@ -26,6 +26,9 @@ public enum Safety {
     private static let sendNoAfter = Set(Words.sendNoAfter.map(Words.fold))
     private static let guardedApps = #"(?i)\b(terminal|iterm|warp|kitty|ghostty|alacritty|wezterm|hyper|console|script editor|automator|shortcuts|system settings|keychain access|passwords|disk utility|migration assistant)"#
 
+    /// Terminals show their whole screen as one text area, so Return in one is no message.
+    private static let terminals = #"(?i)(^com\.apple\.terminal$|iterm|warp|kitty|ghostty|alacritty|wezterm|co\.zeit\.hyper|tabby)"#
+
     /// Typed text reaches a shell in these apps, so every entry is shown and asked.
     public static func runsCode(_ bundle: String) -> Bool { bundle.isEmpty || hit(codeApps, bundle) }
 
@@ -140,11 +143,11 @@ public enum Safety {
     }
 
     /// In Never ask mode a Send the owner did not ask for still asks, with who and what it goes to.
-    /// The text of a terminal or code editor is no message, so Return there follows the mode. Such an app gets keys only when the owner meant it (`meantCode`).
+    /// The text of a terminal or a document is no message, so Return there follows the mode. A terminal or code app gets keys only when the owner meant it (`meantCode`).
     public static func keepsQuestion(_ step: Step, target: Target?, focus: Target?, bundle: String = "", words: [String]) -> Bool {
         let sending: Bool = switch step {
         case .click: target.map(sends) ?? false
-        case .key(let keys): keys == ["return"] && focus.map(body) == true && !(focus?.role == "textarea" && !bundle.isEmpty && runsCode(bundle))
+        case .key(let keys): keys == ["return"] && focus.map(body) == true && !(focus?.role == "textarea" && hit(terminals, bundle)) && !inDocument(focus, bundle)
         default: false
         }
         return sending && !words.contains(where: askedToSend)
