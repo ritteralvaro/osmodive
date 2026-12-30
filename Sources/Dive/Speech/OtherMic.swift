@@ -20,6 +20,9 @@ enum OtherMic {
             length = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
             guard AudioObjectGetPropertyData(id, &name, 0, nil, &length, &text) == noErr, let bundle = text?.takeRetainedValue() as String?, !bundle.isEmpty,
                   bundle != Bundle.main.bundleIdentifier, !bundle.hasPrefix("com.apple.") || apple.contains(bundle) else { continue }
+            // An app that only listens to the sound of this Mac, such as an echo filter, counts as recording but has no microphone open.
+            var open = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyDevices, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+            guard AudioObjectGetPropertyDataSize(id, &open, 0, nil, &length) != noErr || length > 0 else { continue }
             return bundle
         }
         return nil
