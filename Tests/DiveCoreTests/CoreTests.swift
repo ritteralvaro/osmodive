@@ -573,3 +573,17 @@ private func typicalMiss(_ fit: GazeFit, turn: Double, shift: Double) -> Double 
     #expect(!KeyOwner.ready(owner: nil, wanted: finder, ownerIsApp: false, alone: false))
     #expect(!KeyOwner.ready(owner: 30, wanted: finder, ownerIsApp: false, alone: false))
 }
+
+@Test func returnInADocumentOnlyStartsANewLine() {
+    let text = Target(role: "textarea", label: ""), back = Step.key(["return"]), lines = Step.type(nil, "milk\neggs")
+    for app in ["com.apple.Notes", "com.apple.TextEdit", "com.microsoft.Word"] {
+        #expect(Safety.check(back, target: nil, focus: text, bundle: app) == .allow && Safety.check(lines, target: nil, focus: text, bundle: app) == .allow, "\(app)")
+        // A field or a button in the same app can still submit something.
+        for focus in [Target(role: "field", label: "Name"), Target(role: "button", label: "Delete"), nil] {
+            #expect(Safety.check(back, target: nil, focus: focus, bundle: app) != .allow, "\(app)")
+        }
+    }
+    for app in ["com.apple.MobileSMS", "com.apple.mail", "com.apple.Safari", "com.apple.Terminal", ""] {
+        #expect(Safety.check(back, target: nil, focus: text, bundle: app) != .allow && Safety.check(lines, target: nil, focus: text, bundle: app) != .allow, "\(app)")
+    }
+}
