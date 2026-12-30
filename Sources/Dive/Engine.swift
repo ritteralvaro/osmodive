@@ -580,7 +580,7 @@ private final class NoBrain: Brain {
         UserDefaults.standard.set(new.id, forKey: SpeechLanguage.key)
         voice.stop()
         voice.locale = new.id
-        parakeet.use(new.model)
+        parakeet.use(new)
         if handsFree, !Parakeet.installed { setHandsFree(false, "Hands-free needs the speech model for \(new.name). Set it up in the OsmoDive window.") }
     }
 
