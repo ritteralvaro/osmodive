@@ -42,6 +42,9 @@ extension HUDState {
     private var home: NSWindow!
 
     func applicationDidFinishLaunching(_: Notification) {
+        // Read first: macOS says why it opened the app only during this call.
+        let atLogin = LoginItem.launchedAtLogin
+        if !testing { LoginItem.applyDefault() }
         engine = Engine()
         Usage.start(engine)
         let host = NSHostingController(rootView: Pill(engine: engine))
@@ -116,7 +119,7 @@ extension HUDState {
         monitor()
         engine.talkKey.start { [weak self] in self?.talk($0) }
         if !trusted { waitForTrust() }
-        if !testing, MenuBarOnly.windowAtStart(on: MenuBarOnly.isOn(), trusted: trusted) { showHome() }
+        if !testing, MenuBarOnly.windowAtStart(on: MenuBarOnly.isOn(), trusted: trusted, atLogin: atLogin) { showHome() }
         if CommandLine.arguments.contains(where: { $0.hasPrefix("--inspect") }) { Task { await Inspect.run() } }
         if CommandLine.arguments.contains(where: { $0.hasPrefix("--bench") }) { Task { await Bench.run(engine) } }
     }

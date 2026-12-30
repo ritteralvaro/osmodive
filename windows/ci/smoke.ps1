@@ -21,6 +21,11 @@ Start-Sleep -Seconds 20
 Save-Shot "after-start"
 if ($p.HasExited) { throw "OsmoDive exited during start (code $($p.ExitCode))" }
 
+$runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$entry = (Get-ItemProperty -Path $runKey -Name OsmoDive -ErrorAction SilentlyContinue).OsmoDive
+if ($entry -notlike '"*OsmoDive.exe"') { throw "Start at login is on by default, but the Run entry is '$entry'" }
+Remove-ItemProperty -Path $runKey -Name OsmoDive
+
 $second = Start-Process -FilePath $Exe -PassThru
 if (-not $second.WaitForExit(15000)) { throw "A second launch did not hand over to the first and exit" }
 if ($p.HasExited) { throw "The first instance died when a second launch started" }

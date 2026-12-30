@@ -14,6 +14,7 @@ OsmoDive is a Mac app first. This folder holds the Windows version, which is new
 - The AI is your Claude plan, a local model (Ollama, LM Studio) or an API key (OpenAI, OpenRouter, Gemini, or another https address). Keys are saved encrypted for your Windows account in `%AppData%\OsmoDive\keys`.
 - Open apps from the Start menu and the Microsoft Store, home folders, and websites in the default browser.
 - Click controls by number or name, type text, press keys and shortcuts, scroll, read the text in the front window.
+- Starts when you sign in to Windows (on by default). Turn it off in settings under Startup, or in Task Manager. A copy run from the temp folder or a developer build does not add itself.
 - Ask before risky steps (the default), or Never ask. Password fields and dangerous commands are refused in both.
 - Any click or key press by you stops it. So does saying stop, locking the PC, or sleep.
 - A pill at the bottom of the screen shows what it does. It stays on one screen for a whole request and is left out of screenshots and screen recordings.
@@ -101,3 +102,5 @@ Use a Windows PC, or a Windows 11 ARM VM in Parallels or UTM. Check each one:
 19. Pick API key, paste a key, press List models and Use this model. A request works. `settings.json` and `app.log` do not contain the key.
 20. Paste a wrong key. It says the server did not accept it. Press Forget the saved key: it asks for a key.
 21. Start OsmoDive again. The same AI is still chosen. Pick Claude plan: it checks Claude Code again.
+22. Sign out of Windows and in again. The OsmoDive tray icon is there and no window opens.
+23. Turn "Start at login" off in settings, sign out and in. OsmoDive does not start. Turn it on again, turn it off in Task Manager under Startup apps, open settings: the box is off.
