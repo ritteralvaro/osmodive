@@ -258,10 +258,11 @@ private final class NoBrain: Brain {
         }
         mic.onPartial = { [weak self] text, paused in self?.partial(text, paused: paused) }
         mic.onWords = { [weak self] text, quiet in self?.heard(text, quiet: quiet) }
-        mic.onCleared = { [weak self] in self?.dropLive() }
-        mic.onMissed = { [weak self] in self?.dropLive(); if let self, !self.running, !self.nameOnly, self.speaker.said(since: self.speechAt).isEmpty { self.finish("I missed that. Say it again.") } }
+        mic.onCleared = { [weak self] in self?.dropLive(); self?.speaker.resume() }
+        mic.onMissed = { [weak self] in self?.dropLive(); self?.speaker.resume(); if let self, !self.running, !self.nameOnly, self.speaker.said(since: self.speechAt).isEmpty { self.finish("I missed that. Say it again.") } }
         mic.onHeld = { [weak self] other in
             guard let self, self.handsFree else { return }
+            self.speaker.resume()
             self.begin()
             guard !self.running else { return }
             let name = other.flatMap { b in NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == b }?.localizedName } ?? "another app"
@@ -359,7 +360,7 @@ private final class NoBrain: Brain {
         if nameOnly, calledUntil < .now, OpenTalk.direct(text) == nil { return }
         // The owner talks over it, so it is quiet. "Okay" and the like only show that they listen.
         defer { over = text }
-        if speaker.isSpeaking, OwnVoice.steady(text, over), question != nil || OpenTalk.kind(OpenTalk.direct(text) ?? text) != .ignore { speaker.stop() }
+        if speaker.isSpeaking, OwnVoice.steady(text, over), question != nil || OpenTalk.kind(OpenTalk.direct(text) ?? text) != .ignore { speaker.pause() }
         // In instant mode the next words belong to the parts that already run.
         if running, !speaker.isSpeaking, !said.open { holdStill(text) }
         // More words may change which ones were its own, so nothing starts early.
@@ -612,7 +613,7 @@ private final class NoBrain: Brain {
         if on { awakeToken = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical], reason: "Hands-free listening") }
         else if let t = awakeToken { ProcessInfo.processInfo.endActivity(t); awakeToken = nil }
         watchEyes()
-        guard on else { mic.stop(); return finish(message ?? "Hands-free off") }
+        guard on else { mic.stop(); speaker.drop(); return finish(message ?? "Hands-free off") }
         guard Parakeet.installed else { return setHandsFree(false, "Hands-free needs the speech model. Set it up in the OsmoDive window first.") }
         guard AXIsProcessTrusted() else { setHandsFree(false); return finish("Turn on OsmoDive in System Settings, Privacy & Security, Accessibility") }
         show("Starting hands-free")
@@ -634,6 +635,9 @@ private final class NoBrain: Brain {
     private func heard(_ words: String, quiet: Double) {
         // The owner has finished. Any part instant mode started is now an ordinary request.
         defer { dropLive() }
+        // It went quiet to listen. Words that were not for it must not cost the owner the rest of the answer.
+        var mine = false
+        defer { if mine { speaker.drop() } else { speaker.resume() } }
         guard handsFree else { return }
         // Dive must not answer its own voice.
         guard var text = own(words) else { return }
@@ -641,6 +645,7 @@ private final class NoBrain: Brain {
         if said.hushed { return }
         if question != nil { if OpenTalk.refuses(text) { reply(false) }; return }
         if OpenTalk.calls(text) {
+            mine = true
             calledUntil = .now + .seconds(8); quietUntil = max(quietUntil, .now + .seconds(3))
             return running ? () : finish("Yes?")
         }
@@ -650,11 +655,12 @@ private final class NoBrain: Brain {
         let words = OpenTalk.direct(text)
         // Someone else may be talking. Only "stop" needs no name.
         if nameOnly, words == nil, ![.stop, .off].contains(OpenTalk.kind(text)) { return }
+        mine = OpenTalk.kind(words ?? text) != .ignore
         switch OpenTalk.kind(words ?? text) {
         case .ignore: return
         case .off: setHandsFree(false)
         case .stop:
-            guard running || !waiting.isEmpty || speaker.isSpeaking else { return }
+            guard running || !waiting.isEmpty || speaker.isSpeaking || speaker.paused else { return }
             halt()
         case .request:
             // While it scrolls for reading, new words are for now, not for later.
@@ -691,7 +697,7 @@ private final class NoBrain: Brain {
         touches += 1
         if question != nil { if escape { reply(false) }; return }
         // The work is done and only the reply still sounds. Other keys are the owner carrying on while they listen.
-        if escape, !running, speaker.isSpeaking { speaker.stop(); if !listening { return } }
+        if escape, !running, speaker.isSpeaking || speaker.paused { speaker.stop(); if !listening { return } }
         guard running || listening, ContinuousClock.now > grace else { return }
         // Nothing has happened yet, so a click is the owner carrying on, not taking over.
         if handsFree, running, !escape, jobs.allSatisfy({ $0.mark.steps == 0 }) { return }

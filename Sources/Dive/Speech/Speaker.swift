@@ -88,6 +88,29 @@ import Foundation
         lately.filter { $0.until.map { $0 > start - .milliseconds(1500) } ?? true }.map(\.text).joined(separator: " ")
     }
 
+    /// It went quiet because someone talks over it. `isSpeaking` is false until it goes on.
+    private(set) var paused = false
+
+    /// Quiet at once. `resume` says the rest and `drop` forgets it.
+    func pause() {
+        guard isSpeaking, let line else { return }
+        // A line about the work is old by the time it could go on, and a cloud voice that has not sounded yet has nothing to pause.
+        guard line.kind != .progress, isAudible else { return stop() }
+        paused = true; isSpeaking = false
+        hush()
+        if spoken != nil { synth.pauseSpeaking(at: .immediate) } else { player?.pause() }
+    }
+
+    /// The words over it were not for OsmoDive, so the owner gets the rest.
+    func resume() {
+        guard paused, line != nil else { return }
+        paused = false; isSpeaking = true
+        if let i = lately.indices.last { lately[i].until = nil }
+        if spoken != nil { synth.continueSpeaking() } else { player?.play() }
+    }
+
+    func drop() { if paused { stop() } }
+
     private func hush() { if let i = lately.indices.last, lately[i].until == nil { lately[i].until = .now } }
 
     func stop() {
@@ -96,12 +119,14 @@ import Foundation
         endCloud()
         if spoken != nil || synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
         spoken = nil
-        isSpeaking = false
+        isSpeaking = false; paused = false
     }
 
     private func start(_ text: String, language: String, kind: Line.Kind) {
         guard !previewOnly else { return }
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Something new to say replaces a line that waits, or both would wait.
+        drop()
         if kind == .answer, line?.kind == .answer {
             guard !words.isEmpty else { return }
             count += 1
@@ -139,7 +164,7 @@ import Foundation
 
     private func finished(_ id: Int) {
         guard line?.id == id else { return }
-        line = nil; spoken = nil
+        line = nil; spoken = nil; paused = false
         hush()
         endCloud()
         if !next.isEmpty { return begin(next.removeFirst()) }
@@ -219,7 +244,7 @@ import Foundation
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in self?.played(id) }
         }
-        if !player.isPlaying { player.play() }
+        if !paused, !player.isPlaying { player.play() }
         if !sounded { sounded = true; problem = nil; watchdog?.cancel() }
         return true
     }
@@ -249,6 +274,7 @@ import Foundation
     /// The cloud voice failed: say the same line with the Mac voice and keep the reason.
     private func fallBack(_ id: Int, _ why: String) {
         guard let l = line, l.id == id, spoken == nil else { return }
+        if paused { problem = why; return stop() }
         problem = why
         endCloud()
         system(l, voice: nil)
