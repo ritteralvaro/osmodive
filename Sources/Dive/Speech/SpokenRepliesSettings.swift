@@ -91,7 +91,7 @@ struct SpokenRepliesSettings<M: DiveModel>: View {
                         Button(speaker.isSpeaking ? "Stop" : "Play Sample") { speaker.isSpeaking ? speaker.stop() : speaker.preview() }
                     }
                     RowDivider()
-                    SettingRow("Talk while it works", symbol: "ellipsis.bubble.fill", tint: .orange, detail: "A short line such as “On it” when a request takes longer.") {
+                    SettingRow("Talk while it works", symbol: "ellipsis.bubble.fill", tint: .orange, detail: "Says what it is doing, such as “Searching Google for whales”, when a request takes longer.") {
                         Toggle("Talk while it works", isOn: $speaker.settings.progress).toggleStyle(.switch).labelsHidden()
                     }
                     if settings.voice.kind == .system { systemExtras }

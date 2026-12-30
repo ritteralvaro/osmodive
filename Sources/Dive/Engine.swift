@@ -58,6 +58,8 @@ private final class NoBrain: Brain {
         var ended = false, failed = false
         /// A connected voice model wrote the request. These are the owner's own words, as its provider wrote them down: only they count as said.
         var owner: String?
+        /// What it is doing, and the AI's own words for what comes next, for the lines it says while it works.
+        var doing: Doing?, next: (words: String, at: ContinuousClock.Instant)?
         /// What a voice request typed, shown in its questions such as "Send?".
         var typed: [String] = []
         /// Instant mode: the spoken request this is one part of, while the owner still says the rest.
@@ -397,7 +399,7 @@ private final class NoBrain: Brain {
             guard self.ahead.id == id else { return }
             let places = self.places(text)
             let turn = Prompt.turn(app: seen.app, targets: seen.targets, request: text, history: self.ahead.did, openMic: self.handsFree && !direct, pointing: note, talk: self.recent,
-                                   windows: places, screens: places == nil ? [] : Look.screens(), pictures: self.pictures)
+                                   windows: places, screens: places == nil ? [] : Look.screens(), pictures: self.pictures, talks: self.talks)
             self.ahead.guess = Guess(key: key, shot: seen, brain: self.fast, lines: self.fast.lines(for: turn), places: places)
         }
     }
@@ -863,26 +865,27 @@ private final class NoBrain: Brain {
                 catch { if !Task.isCancelled { if Self.lasting(error) { self.aiProblem = error.localizedDescription }; j.failed = true; self.mark.failed = true; self.mark.why = Self.reason(error); self.mark.kind = String(describing: type(of: error)); self.mark.code = Analytics.errorCode(error) ?? ""; self.log(); self.ended(j, error.localizedDescription) } }
             }
         }
-        if speaker.settings.speaksProgress(handsFree: handsFree) { talkAlong(j) }
+        if talks { talkAlong(j) }
         return j
     }
+
+    private var talks: Bool { speaker.settings.speaksProgress(handsFree: handsFree) }
 
     /// Short lines while a slow request runs. They run beside the work, so no step ever waits for them.
     private func talkAlong(_ j: Job) {
         Task { [weak self] in
-            var n = 0
-            while n < ProgressLine.waits.count {
+            var talk = ProgressTalk()
+            while true {
                 try? await sleepMS(100)
                 guard let self, !j.ended, !j.mark.said, !j.mark.ignored, j.task?.isCancelled == false else { return }
-                let seconds = j.released.duration(to: .now).ms / 1000, acted = j.mark.first != nil
-                // It acted in time, so the first line is not needed.
-                if n == 0, acted { n = 1; continue }
-                guard ProgressLine.due(n, seconds: seconds, acted: acted, named: j.direct || !self.handsFree, heard: j.mark.brain != nil) else { continue }
                 // Without echo cancelling, "stop" would not be heard while it speaks. Never talk over the owner, a question or another request.
-                guard self.speaker.settings.speaksProgress(handsFree: self.handsFree), !self.handsFree || self.mic.echoCancelled,
+                guard self.talks, !self.handsFree || self.mic.echoCancelled,
                       self.jobs.count == 1, self.question == nil, !self.listening, self.quietUntil < .now, !self.speaker.isSpeaking else { continue }
-                self.speaker.sayProgress(ProgressLine.text(n, request: j.text, language: self.language.id), language: self.language.id)
-                n += 1
+                // Heard means the AI has answered, so the words were a request and not talk in the room.
+                let own = j.next.flatMap { $0.at.duration(to: .now) < .seconds(12) ? $0.words : nil }
+                guard let line = talk.line(at: j.released.duration(to: .now).ms / 1000, acted: j.mark.first != nil, sure: j.direct || !self.handsFree || j.mark.brain != nil,
+                                           own: own, doing: j.doing, request: j.text, language: self.language.id) else { continue }
+                self.speaker.sayProgress(line, language: self.language.id)
             }
         }
     }
@@ -1289,12 +1292,13 @@ private final class NoBrain: Brain {
         var wordsOnly = false
         var windows = guess == nil ? places(job.earlier + " " + request) : nil
         job.places = guess?.places ?? []; job.picture = nil; job.looks = 0
+        job.doing = .looking(first.app)
         // The next turn, started while the screen was still settling. It runs only if its words match the turn the settled screen gives.
         var next: (turn: String, shot: Shot, brain: Brain, lines: AsyncThrowingStream<String, Error>, sent: ContinuousClock.Instant)?
         var budget = NextTurn(allowed: ai.earlyTurns)
         func ask(for shot: Shot, picture: Glimpse?) -> String {
             Prompt.turn(app: shot.app, targets: shot.targets, request: request, history: Prompt.recent(history), openMic: handsFree && !named, text: text, pointing: pointing, talk: recent, others: job.owner != nil ? [] : jobs.filter { o in o !== job && !job.after.contains { $0 === o } }.map { "#\($0.id) \(Prompt.quote($0.text, 160)) (now: \(Prompt.quote($0.line, 80)))" },
-                        windows: windows, screens: windows == nil ? [] : Look.screens(), pictures: pictures && job.looks < Glimpse.most, picture: picture)
+                        windows: windows, screens: windows == nil ? [] : Look.screens(), pictures: pictures && job.looks < Glimpse.most, picture: picture, talks: talks)
         }
         let began = ContinuousClock.now, awakeFor = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Working on a request")
         defer {
@@ -1341,7 +1345,8 @@ private final class NoBrain: Brain {
                 // The stream must still drain after the plan ends, whatever else it says.
                 if again || ended || line.trimmed.isEmpty || line.trimmed.hasPrefix("```") { continue }
                 if testing { planned.append(line) }
-                written.append(line)
+                // What it says about its work differs each time, so it must not hide a plan that repeats itself.
+                if case .now? = Step.parse(line) {} else { written.append(line) }
                 if mark.brain == nil { mark.brain = sent.duration(to: .now).ms }
                 // Words before the first step are never run. After it, an unreadable line stops everything.
                 if Step.parse(line) == nil { unread = testing ? String(line.prefix(60)) : ""; if !started { continue } }
@@ -1404,6 +1409,7 @@ private final class NoBrain: Brain {
                         continue
                     }
                 }
+                if let doing = Doing.step(step, label: { if case .click(let n) = step, shot.targets.indices.contains(n - 1) { shot.targets[n - 1].label } else { nil } }(), app: shot.app) { job.doing = doing }
                 switch step {
                 case .done:
                     // Links and buttons open things. A row may only be selected by the click, so "open" is not done until the screen shows it.
@@ -1427,6 +1433,9 @@ private final class NoBrain: Brain {
                 case .hard:
                     if brain === strong { throw DiveError("That one is too hard for now.", code: "too_hard") }
                     brain = strong; mark.lane = ai.kind.rawValue + "-strong"; again = true; show("Thinking harder")
+                case .now(let words):
+                    job.next = (words, .now)
+                    if talks { show(words) }
                 case .note(let words): history.append("note: \(Prompt.quote(words, 600))")
                 case .say(let words):
                     show(words); mark.said = true
@@ -1441,10 +1450,10 @@ private final class NoBrain: Brain {
                         if let did = try await perform(step, in: free ? nil : shot) { history.append(did) } else { again = true }
                         if free { expect = expected(step) }
                         if testing, again { seenKeys.append("#\(job.id) round \(mark.rounds): moved before \(line.prefix(30))") }
-                        if mark.rounds > 3 { show("Step \(mark.steps): \(request.prefix(60))") }
+                        if mark.rounds > 3, !talks || job.next == nil { show("Step \(mark.steps): \(request.prefix(60))") }
                     } catch let miss as Miss {
                         // One blocked step is not the end: tell the AI and let it find another way.
-                        history.append("failed, try another way: \(miss.text)"); lastMiss = miss.text
+                        history.append("failed, try another way: \(miss.text)"); lastMiss = miss.text; job.doing = .retrying
                         if testing { seenKeys.append("#\(job.id) round \(mark.rounds): \(miss.text) before \(line.prefix(30))") }
                         again = true
                     }
@@ -1485,6 +1494,7 @@ private final class NoBrain: Brain {
                     next = (turn, read, brain, brain.lines(for: turn), .now)
                 } : nil)
             } else { shot = try await look() }
+            if moved, !reading, seeing == nil, !listing, job.doing != .retrying { job.doing = .checking(shot.app) }
             if reading { for line in await words(shot) where !text.contains(line) { text.append(line) } }
             job.picture = nil
             if let whole = seeing {
@@ -1570,7 +1580,7 @@ private final class NoBrain: Brain {
         try Task.checkCancellation()
         var opens = false, page: (url: URL, app: URL, fresh: Bool, window: Front?)?
         switch step {
-        case .look, .read, .see, .windows, .note, .hard, .say, .done, .take: return nil
+        case .look, .read, .see, .windows, .note, .now, .hard, .say, .done, .take: return nil
         case .open, .notifications, .back, .window: opens = true
         case .web(let site, let query): opens = true; page = try await door(site, query)
         case .click, .point, .type, .key, .scroll, .glide: break
@@ -1795,7 +1805,7 @@ private final class NoBrain: Brain {
             try await apps.open(page.url, with: page.app, fresh: page.fresh)
             if !query.isEmpty { job.searched.append((query, expected(step))) }
             return query.isEmpty ? "opened \(site)" : "searched \(site)"
-        case .look, .read, .see, .windows, .note, .hard, .say, .done, .take: return nil
+        case .look, .read, .see, .windows, .note, .now, .hard, .say, .done, .take: return nil
         }
     }
 

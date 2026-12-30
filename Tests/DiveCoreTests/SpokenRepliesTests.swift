@@ -249,24 +249,66 @@ private final class FakeSpeech: URLProtocol, @unchecked Sendable {
     #expect(SpokenReplies.decode(Data(#"{"when":"always","speed":"faster"}"#.utf8)) == SpokenReplies(when: .always, speed: .faster))
 }
 
-@Test func progressLinesWaitAndSkipFastRequests() {
-    #expect(!ProgressLine.due(0, seconds: 1.4, acted: false, named: true, heard: false))
-    #expect(ProgressLine.due(0, seconds: 1.5, acted: false, named: true, heard: false))
-    #expect(!ProgressLine.due(0, seconds: 3, acted: true, named: true, heard: true))
-    #expect(ProgressLine.due(1, seconds: 12, acted: true, named: true, heard: true))
-    // Talk in the room gets no line until the AI has taken it as a request.
-    #expect(!ProgressLine.due(0, seconds: 5, acted: false, named: false, heard: false))
-    #expect(ProgressLine.due(0, seconds: 5, acted: false, named: false, heard: true))
-    #expect(!ProgressLine.due(3, seconds: 90, acted: true, named: true, heard: true))
+private func talk(_ t: inout ProgressTalk, _ s: Double, acted: Bool = false, sure: Bool = true, own: String? = nil, _ doing: Doing? = nil, _ l: String = "en-US") -> String? {
+    t.line(at: s, acted: acted, sure: sure, own: own, doing: doing, request: "find it", language: l)
 }
 
-@Test func progressLinesNeverClaimTheWorkIsDone() {
-    #expect(ProgressLine.text(0, request: "Find the invoice", language: "en-US") == "Let me look.")
-    #expect(ProgressLine.text(0, request: "Open the show notes", language: "en-GB") == "On it.")
-    for l in ["en-US", "cs-CZ", "sk-SK", "de-DE", "es-ES", "fr-FR", "it-IT", "nl-NL", "pl-PL", "pt-BR"] {
-        for n in ProgressLine.waits.indices { #expect(!ProgressLine.text(n, request: "open it", language: l).isEmpty) }
-        #expect(ProgressLine.text(0, request: "open it", language: l) != ProgressLine.text(1, request: "open it", language: l))
+@Test func progressIsQuietWhenARequestIsQuickOrNotForIt() {
+    var quick = ProgressTalk()
+    #expect(talk(&quick, 1.4, .opening("Notes")) == nil)
+    // It acted before the first line was due. The next line needs its own time.
+    #expect(talk(&quick, 1.5, acted: true, .opening("Notes")) == nil && talk(&quick, 7, acted: true, .checking("Notes")) == nil)
+    #expect(talk(&quick, 8, acted: true, .checking("Notes")) == "Checking Notes.")
+    // Talk in the room gets no line until the AI has taken it as a request.
+    var room = ProgressTalk()
+    #expect(talk(&room, 5, sure: false, .opening("Notes")) == nil)
+}
+
+@Test func progressSaysWhatItDoes() {
+    var t = ProgressTalk()
+    // The app in front is all it knows at first, and the first step often comes a moment later.
+    #expect(talk(&t, 1.6, .looking("Safari")) == nil)
+    #expect(talk(&t, 1.8, .web(site: "youtube", words: "whale songs")) == "Searching YouTube for whale songs.")
+    #expect(talk(&t, 5, .typing) == nil, "not two lines in a row")
+    // The AI's own line says more than the step.
+    #expect(talk(&t, 8, own: "Comparing the first two videos", .checking("Safari")) == "Comparing the first two videos.")
+    // Never the same line twice.
+    #expect(talk(&t, 18, own: "Comparing the first two videos.", .checking("Safari")) == "Checking Safari.")
+    #expect(talk(&t, 33, .checking("Safari")) == nil && talk(&t, 39, .checking("Safari")) == "Still on it, in Safari.")
+    #expect(ProgressTalk.gap(1) == 6 && ProgressTalk.gap(4) > 20 && ProgressTalk.gap(40) == 60, "a long job is told less and less often")
+    var blind = ProgressTalk()
+    #expect(talk(&blind, 2.5, .looking("Notas"), "pt-BR") == "Vou ver no Notas.")
+    var none = ProgressTalk()
+    #expect(talk(&none, 1.5) == "Let me look.")
+}
+
+@Test func progressLinesAreShortAndNotFiller() {
+    // One word is not a line, and a long one is no use while listening.
+    for bad in ["", "Wait", String(repeating: "word ", count: 15)] { #expect(ProgressTalk.spoken(bad) == nil, "\(bad)") }
+    #expect(ProgressTalk.spoken("Lendo as\nduas notas") == "Lendo as duas notas.")
+    // Long names from the screen stay out, and braces in one are only text.
+    #expect(ProgressTalk.text(.clicking("Subscribe now to our newsletter and win a car"), "en-US") == nil)
+    #expect(ProgressTalk.text(.web(site: "google", words: "the best place to see whales near me this winter"), "en-US") == "Opening Google.")
+    #expect(ProgressTalk.text(.web(site: "google", words: "{b} test"), "en-US") == "Searching Google for {b} test.")
+    let all: [Doing] = [.looking("Notes"), .opening("Notes"), .web(site: "google", words: "whales"), .web(site: "example.com", words: ""), .typing, .clicking("Save"), .scrolling, .reading("Notes"),
+                        .checking("Notes"), .screen, .windows, .notifications, .retrying, .harder]
+    for l in SpeechLanguage.all {
+        for d in all {
+            let line = ProgressTalk.text(d, l.id)
+            #expect(line != nil && !line!.contains("{"), "\(l.id) \(d)")
+        }
+        #expect(ProgressTalk.still(true, nil, "open it", l.id) != ProgressTalk.still(false, nil, "open it", l.id))
+        #expect(ProgressTalk.still(false, "Notes", "open it", l.id).contains("Notes"), "\(l.id)")
+        if l.code != "en" { #expect(ProgressTalk.text(.scrolling, l.id) != ProgressTalk.text(.scrolling, "en-US"), "\(l.id) has its own lines") }
     }
+}
+
+@Test func theAITellsWhatItDoesNext() {
+    #expect(Step.parse("now \"Comparing the prices\"") == .now("Comparing the prices"))
+    #expect(Doing.step(.click(3), label: "Sent", app: "Mail") == .clicking("Sent") && Doing.step(.now("x"), label: nil, app: "Mail") == nil && Doing.step(.read, label: nil, app: "Mail") == .reading("Mail"))
+    // Only asked for when the owner wants to hear it, so other turns stay as short as before.
+    func turn(_ on: Bool) -> String { Prompt.turn(app: "Mail", targets: [], request: "x", history: [], talks: on) }
+    #expect(turn(true).contains("\nTalk: on\n") && !turn(false).contains("Talk:"))
 }
 
 @Test func aRedirectMayNotLeaveTheChosenServer() {
