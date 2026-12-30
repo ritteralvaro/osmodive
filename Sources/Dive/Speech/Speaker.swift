@@ -40,6 +40,8 @@ import Foundation
 
     private let synth = AVSpeechSynthesizer()
     private var line: Line?, count = 0
+    /// The last lines, and when each one ended.
+    private var lately: [(text: String, until: ContinuousClock.Instant?)] = []
     /// Answers that wait until the current one has been said.
     private var next: [Line] = []
     /// The system utterance that belongs to the current line.
@@ -81,8 +83,16 @@ import Foundation
     /// A short line in the speech language, in the chosen voice. Runs whatever `when` says.
     func preview() { start(VoiceRanking.sample(SpeechLanguage.current.id), language: SpeechLanguage.current.id, kind: .sample) }
 
+    /// What was said out loud since `start`, which the microphone may have heard. A wireless microphone brings the end of a line up to a second late.
+    func said(since start: ContinuousClock.Instant) -> String {
+        lately.filter { $0.until.map { $0 > start - .milliseconds(1500) } ?? true }.map(\.text).joined(separator: " ")
+    }
+
+    private func hush() { if let i = lately.indices.last, lately[i].until == nil { lately[i].until = .now } }
+
     func stop() {
         count += 1; line = nil; next.removeAll()
+        hush()
         endCloud()
         if spoken != nil || synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
         spoken = nil
@@ -107,6 +117,7 @@ import Foundation
     private func begin(_ now: Line) {
         line = now
         isSpeaking = true
+        lately = lately.suffix(7) + [(now.text, nil)]
         if testing { began.append("\(now.kind)") }
         switch settings.voice.effective(privateMode: privateMode) {
         case .system(let id): system(now, voice: id)
@@ -129,6 +140,7 @@ import Foundation
     private func finished(_ id: Int) {
         guard line?.id == id else { return }
         line = nil; spoken = nil
+        hush()
         endCloud()
         if !next.isEmpty { return begin(next.removeFirst()) }
         isSpeaking = false
