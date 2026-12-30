@@ -133,10 +133,11 @@ public enum Safety {
     }
 
     /// In Never ask mode a Send the owner did not ask for still asks, with who and what it goes to.
-    public static func keepsQuestion(_ step: Step, target: Target?, focus: Target?, words: [String]) -> Bool {
+    /// The text of a terminal or code editor is no message, so Return there follows the mode. Such an app gets keys only when the owner meant it (`meantCode`).
+    public static func keepsQuestion(_ step: Step, target: Target?, focus: Target?, bundle: String = "", words: [String]) -> Bool {
         let sending: Bool = switch step {
         case .click: target.map(sends) ?? false
-        case .key(let keys): keys == ["return"] && focus.map(body) == true
+        case .key(let keys): keys == ["return"] && focus.map(body) == true && !(focus?.role == "textarea" && !bundle.isEmpty && runsCode(bundle))
         default: false
         }
         return sending && !words.contains(where: askedToSend)

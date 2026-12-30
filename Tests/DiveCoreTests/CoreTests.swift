@@ -515,6 +515,11 @@ private func typicalMiss(_ fit: GazeFit, turn: Double, shift: Double) -> Double 
     #expect(!Safety.keepsQuestion(.click(1), target: send, focus: nil, words: ["reply to Anna", ""]))
     #expect(!Safety.keepsQuestion(.click(1), target: Target(role: "button", label: "Archive"), focus: nil, words: ["archive it", ""]))
     #expect(!Safety.keepsQuestion(.key(["return"]), target: nil, focus: Target(role: "field", label: "To:"), words: ["write to Bob", ""]))
+    // A terminal shows its whole screen as one text area. That is not a message, so Never ask does not ask there.
+    let screen = Target(role: "textarea", label: "shell")
+    #expect(!Safety.keepsQuestion(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.Terminal", words: ["type hello in the terminal and press return", ""]))
+    #expect(Safety.check(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.Terminal") != .allow, "Ask first still asks")
+    #expect(Safety.keepsQuestion(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.MobileSMS", words: ["type hello", ""]))
     // The question that stays shows the recipient and the start of the message.
     let ask = Safety.detailed(Safety.check(.click(1), target: send, focus: nil, bundle: "com.apple.mail"), Safety.sendDetail([(Target(role: "field", label: "To:"), "Bob"), (body, "hi")]))
     #expect(ask.inMode(asks: true) == .confirm("Click “Send”? To Bob: “hi”") && ask.inMode(asks: false) == .allow)

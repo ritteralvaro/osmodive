@@ -1538,7 +1538,7 @@ private final class NoBrain: Brain {
         if !asking, case .confirm = verdict, Safety.runsCode(bundle), !Safety.meantCode(app: app, bundle: bundle, start: job.start, request: saidAll) {
             throw DiveError("I did not type or click in \(app), because you did not name it. Say its name if you want that.", code: "unnamed_app_refused")
         }
-        let keep = Safety.keepsQuestion(step, target: target, focus: focus, words: job.owner.map { [$0] } ?? [request, job.earlier])
+        let keep = Safety.keepsQuestion(step, target: target, focus: focus, bundle: bundle, words: job.owner.map { [$0] } ?? [request, job.earlier])
         try await settle(verdict, keep: keep)
     }
 
