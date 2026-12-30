@@ -147,7 +147,7 @@ public class WindowsQualityTests
     {
         var m = SpeechModels.Parakeet;
         Assert.StartsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/", m.Url);
-        Assert.Equal(482_440_461, m.Size);
+        Assert.Equal(482_423_982, m.Size);
         Assert.Equal(64, m.Sha256.Length);
         Assert.True(m.Archive);
         Assert.Same(SpeechModels.Parakeet, SpeechModels.For(SpeechEngine.Parakeet, "small.en"));
@@ -168,6 +168,13 @@ public class WindowsQualityTests
         marker = m.Sha256;
         files.Remove(Path.Combine(m.Id, "joiner.int8.onnx"));
         Assert.False(Check());
+
+        // An install from the earlier archive has no weights file and keeps its old mark. A new one must have the file.
+        files[Path.Combine(m.Id, "joiner.int8.onnx")] = 1000;
+        files.Remove(Path.Combine(m.Id, "encoder.int8.weights"));
+        Assert.False(Check());
+        marker = m.Earlier!.Value.Sha256;
+        Assert.True(Check());
 
         var w = SpeechModels.WhisperBase;
         Assert.True(SpeechModels.Installed(w, p => p == "ggml-base.en.bin" ? w.Size : null, _ => null));
