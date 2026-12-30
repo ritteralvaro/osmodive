@@ -24,7 +24,7 @@ public enum Clauses {
         public let at: Int
         public var closed: Bool { closer != nil }
         /// "Actually, Notes" or "no, the other one" changes what came before.
-        public var corrects: Bool { joiner == .correction || OpenTalk.corrects(text) || OpenTalk.kind(text) == .stop }
+        public var corrects: Bool { joiner == .correction || OpenTalk.corrects(text, words: spoken) || OpenTalk.kind(text, words: spoken) == .stop }
     }
 
     // MARK: words
@@ -78,9 +78,14 @@ public enum Clauses {
         let pattern = try! NSRegularExpression(pattern: #"[\p{L}\p{N}]+(?:['’][\p{L}]+)*"#)
         let ns = text as NSString
         let found = pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { Range($0.range, in: text) }
-        return found.enumerated().map { i, r in
-            let gap = i == 0 ? String(text[text.startIndex..<r.lowerBound]) : String(text[found[i - 1].upperBound..<r.lowerBound])
-            return Word(key: text[r].lowercased().replacingOccurrences(of: "’", with: "'"), raw: r, gap: gap.trimmingCharacters(in: .whitespaces))
+        func gap(_ i: Int) -> String {
+            (i == 0 ? String(text[text.startIndex..<found[0].lowerBound]) : String(text[found[i - 1].upperBound..<found[i].lowerBound])).trimmingCharacters(in: .whitespaces)
+        }
+        // Words of another language are compared as their English twins. "Em seguida" is one word then, and its place is both.
+        var at = 0
+        return english(found.map { text[$0].lowercased().replacingOccurrences(of: "’", with: "'") }, pause: { gap($0).contains { ",.;!?…—".contains($0) } }).map { key, count in
+            defer { at += count }
+            return Word(key: key, raw: found[at].lowerBound..<found[at + count - 1].upperBound, gap: gap(at))
         }
     }
 
@@ -121,17 +126,20 @@ public enum Clauses {
                 // "a hundred", "one hundred", "hundred": all 100.
                 if let last = out.last, last == "a" || last == "1" { out.removeLast() }
                 out.append("100"); i += 1
-            } else { out.append(w[i]); i += 1 }
+            } else { out.append(number(w[i]).map(String.init) ?? w[i]); i += 1 }
         }
         return out.joined(separator: " ")
     }
+
+    /// The words of a key in English, for the word lists here.
+    private static func twins(_ key: String) -> [String] { english(key.split(separator: " ").map(String.init)).map(\.key) }
 
     /// Words that do not change what a command does.
     private static let light: Set<String> = ["a", "an", "the", "please", "my", "me", "for", "to", "on", "in", "up", "can", "you", "just", "now", "some", "and", "then", "also", "app"]
     /// Two keys for the same command said a little differently: same command word and same object.
     /// "set a timer for 10 minutes" and "set timer for ten minutes" are; "open Male" and "open Notes" are not.
     public static func near(_ a: String, _ b: String) -> Bool {
-        func core(_ s: String) -> [String] { key(s).split(separator: " ").map(String.init).filter { !light.contains($0) } }
+        func core(_ s: String) -> [String] { twins(key(s)).filter { !light.contains($0) } }
         let x = core(a), y = core(b)
         return !x.isEmpty && x == y && verbs.contains(x[0])
     }
@@ -173,7 +181,7 @@ public enum Clauses {
         // The last command is closed only by a pause, and only when nothing more can belong to it.
         let last = w.count - 1
         let whole = verb.map { v in last > from + (!pauseEnds.contains(v) && needMore.contains(v) ? 1 : 0) || bare.contains(w[last].key) } ?? false
-        let ends = paused && !dictates && verb.map(ends.contains) == true && OpenTalk.pause(after: w[last].key) < 1 && whole
+        let ends = paused && !dictates && verb.map(ends.contains) == true && OpenTalk.pause(after: w[last].key, words: spoken) < 1 && whole
         close(w.count, ends ? .pause : nil)
         return out
     }
@@ -223,7 +231,7 @@ public enum Clauses {
 
     /// A closed command that can start while the owner is still talking. Dictated words wait for a clear end, never a pause.
     public static func early(_ c: Clause) -> Bool {
-        guard c.closed, c.verb != nil, !c.corrects, OpenTalk.kind(c.text) == .request else { return false }
+        guard c.closed, c.verb != nil, !c.corrects, OpenTalk.kind(c.text, words: spoken) == .request else { return false }
         return !(c.dictates && c.closer == .pause)
     }
 
@@ -262,7 +270,7 @@ public enum Clauses {
             if !keys.starts(with: started) {
                 // The last command that started is open again because the owner talks on.
                 if let tail = all.last, !tail.closed, let s = started.last, keys == Array(started.dropLast()), tail.key == s || tail.key.hasPrefix(s + " ") {
-                    let more = tail.key.dropFirst(s.count).split(separator: " ").map(String.init)
+                    let more = Clauses.twins(String(tail.key.dropFirst(s.count)))
                     growing = !more.allSatisfy(Clauses.joining.contains)
                 } else { held = true }
             }
@@ -291,7 +299,7 @@ public enum Clauses {
         var groups: [[Clause]] = [[cs[0]]]
         for c in cs.dropFirst() {
             let before = groups[groups.count - 1].last!
-            let words = Set(c.key.split(separator: " ").map(String.init))
+            let words = Set(twins(c.key))
             // Only "also", "at the same time" or "meanwhile" says the tasks are separate. "Check my calendar and text Anna what I have" is one.
             let separate = c.joiner == .also && words.isDisjoint(with: pointers) && !setup.contains(before.verb ?? "")
             if separate { groups.append([c]) } else { groups[groups.count - 1].append(c) }

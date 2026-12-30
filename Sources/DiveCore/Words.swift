@@ -281,9 +281,12 @@ public enum Words {
 
 /// What the owner may say, in English and one more language: the language picked under Listening.
 public struct Spoken: Sendable {
+    /// The two-letter language code.
+    let code: String
     let approvals, refusals, stops, offs, fillers, corrections, follows, unfinished, opens, joins, articles: Set<String>
 
     init(_ code: String) {
+        self.code = code
         func words(_ list: Words.ByLanguage) -> Set<String> {
             Words.set((list["en"] ?? []) + (code == "en" ? [] : list[code] ?? []))
         }

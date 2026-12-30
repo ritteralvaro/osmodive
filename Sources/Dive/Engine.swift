@@ -255,7 +255,7 @@ private final class NoBrain: Brain {
             guard self.question == nil else { return }
             if self.running { if self.handsFree, !self.nameOnly, !self.speaker.isSpeaking { self.heldFor = "-"; self.holdStill("") }; return }
             self.begin()
-            guard let front = Front.current() else { return }
+            guard let front = self.ahead(of: self.lastApp) else { return }
             self.early = Task { [screen = self.screen] in await screen.scan(front) }
         }
         mic.onPartial = { [weak self] text, paused in self?.partial(text, paused: paused) }
@@ -307,7 +307,7 @@ private final class NoBrain: Brain {
             if !running { stepAside() }
             begin()
             // Head start: read the screen while the owner is still talking.
-            if let front = Front.current() { early = Task { [screen] in await screen.scan(front) } }
+            if let front = ahead(of: lastApp) { early = Task { [screen] in await screen.scan(front) } }
         }
         show(question == nil ? "Listening" : status)
         listening = true
@@ -321,6 +321,14 @@ private final class NoBrain: Brain {
                 if let text = await self.parakeet.peek(), self.listening, self.ahead.id == id { self.partial(text, paused: false) }
             }
         }
+    }
+
+    /// The app a request will work in. With Dive's own window in front that is the one `stepAside` goes back to,
+    /// so its screen is read, and the AI starts to plan, while the owner still talks.
+    private func ahead(of last: NSRunningApplication?) -> Front? {
+        if let front = Front.current() { return front }
+        guard NSApp.isActive, let a = last.flatMap({ $0.isTerminated ? nil : $0 }) ?? Front.behind() else { return nil }
+        return Front(pid: a.processIdentifier, name: a.localizedName ?? "App", bundle: a.bundleIdentifier ?? "")
     }
 
     /// Dive's own window is never the thing to control.
