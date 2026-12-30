@@ -41,8 +41,16 @@ public enum OpenTalk: Equatable, Sendable {
     }
 
     /// The owner means the thing under the pointer.
-    public static func points(_ text: String) -> Bool {
-        text.range(of: #"(?i)\b(this|that|these|those|here|there|pointing|looking at)\b"#, options: .regularExpression) != nil
+    public static func points(_ text: String, words: Spoken = .current) -> Bool {
+        let said = " " + plain(text) + " "
+        return words.points.contains { said.contains(" " + $0 + " ") } || text.range(of: #"(?i)\b(this|that|these|those|here|there|pointing|looking at)\b"#, options: .regularExpression) != nil
+    }
+
+    public enum Pace: Sendable { case faster, slower }
+    /// Said while OsmoDive scrolls slowly.
+    public static func pace(_ text: String, words: Spoken = .current) -> Pace? {
+        let k = plain(text)
+        return words.faster.contains(k) ? .faster : words.slower.contains(k) ? .slower : nil
     }
 
     /// The owner is changing the work that is running, such as "no, the other one" or "stop, use Safari instead".
@@ -82,7 +90,7 @@ public enum OpenTalk: Equatable, Sendable {
         if tail.hasSuffix(",") || tail.hasSuffix("...") || tail.hasSuffix("\u{2026}") || tail.hasSuffix("-") { return 1.6 }
         // In another language the same rules look at the English twins: "abre o Safari" is whole, "procura" still needs its object.
         let twins = spoken.code == "en" ? words : Clauses.english(words, words: spoken).map(\.key)
-        if needsObject.contains(last) || needsObject.contains(twins.last ?? "") { return 1.6 }
+        if needsObject.contains(last) || needsObject.contains(twins.last ?? "") || spoken.opens.contains(last) { return 1.6 }
         // In these languages an app name often has "the" before it. In English that makes it a common noun: "open the maps".
         return opensApp(words) || (spoken.code != "en" && opensApp(twins.filter { $0 != "the" })) ? 0.6 : 0.8
     }

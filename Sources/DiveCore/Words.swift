@@ -151,7 +151,7 @@ public enum Words {
         "fr": ["oui", "oui s'il te plaît", "vas-y", "confirmer", "je confirme"],
         "es": ["sí", "sí por favor", "hazlo", "adelante", "confirmar", "confirmo"],
         "it": ["sì", "fallo", "conferma", "confermo"],
-        "pt": ["sim", "faz isso", "confirmar", "confirmo"],
+        "pt": ["sim", "sim por favor", "pode", "pode sim", "faz isso", "confirmar", "confirma", "confirmo"],
         "nl": ["ja", "doe het", "bevestig"],
     ]
     /// A whole answer that says no. The open microphone may say no, never yes.
@@ -164,7 +164,7 @@ public enum Words {
         "fr": ["non", "non merci", "annuler"],
         "es": ["no gracias", "cancelar"],
         "it": ["no grazie", "annulla"],
-        "pt": ["não", "não obrigado", "cancelar"],
+        "pt": ["não", "não obrigado", "não obrigada", "não precisa", "cancelar"],
         "nl": ["nee", "nee dank je", "annuleer"],
     ]
     /// A whole utterance that stops the work. Short words that mean something else in English stay out.
@@ -178,7 +178,7 @@ public enum Words {
         "fr": ["arrête", "arrêtez", "attends", "annule"],
         "es": ["para", "alto", "detente", "espera", "cancela"],
         "it": ["ferma", "fermati", "aspetta", "annulla", "basta"],
-        "pt": ["pare", "para", "espera", "cancela"],
+        "pt": ["pare", "para", "parar", "para tudo", "para com isso", "chega", "espera", "cancela", "cancelar", "deixa pra lá", "deixa para lá", "esquece"],
         "nl": ["wacht", "annuleer", "hou op"],
     ]
     /// A whole utterance that ends hands-free.
@@ -192,7 +192,7 @@ public enum Words {
         "fr": ["arrête d'écouter"],
         "es": ["deja de escuchar"],
         "it": ["smetti di ascoltare"],
-        "pt": ["para de ouvir", "pare de ouvir"],
+        "pt": ["para de ouvir", "pare de ouvir", "para de escutar", "pare de escutar"],
         "nl": ["stop met luisteren"],
     ]
     /// A whole utterance that is not a request: someone agreeing, thanking or thinking aloud.
@@ -206,7 +206,7 @@ public enum Words {
         "fr": ["oui", "non", "euh", "bon", "merci", "salut", "bonjour", "d'accord"],
         "es": ["sí", "eh", "bueno", "vale", "gracias", "hola"],
         "it": ["sì", "ecco", "bene", "grazie", "ciao"],
-        "pt": ["sim", "não", "tá", "obrigado", "obrigada", "olá"],
+        "pt": ["sim", "não", "tá", "tá bom", "é", "né", "aham", "uhum", "hum", "então", "bom", "certo", "beleza", "legal", "valeu", "obrigado", "obrigada", "olá", "oi", "tchau"],
         "nl": ["ja", "nee", "eh", "goed", "dank je", "hallo"],
     ]
     /// The owner changes the running work: "ne, ten druhý", "nein, Safari stattdessen". English lives in OpenTalk.
@@ -218,7 +218,7 @@ public enum Words {
         "fr": ["non", "attends", "plutôt", "en fait"],
         "es": ["espera", "mejor", "en vez", "en lugar"],
         "it": ["aspetta", "anzi", "invece"],
-        "pt": ["não", "espera", "melhor", "em vez"],
+        "pt": ["não", "espera", "melhor", "em vez", "na verdade", "quer dizer", "errado"],
         "nl": ["nee", "wacht", "eigenlijk", "liever"],
     ]
     /// The words only follow the running work: "a pak to pošli", "und dann". English lives in OpenTalk.
@@ -230,7 +230,7 @@ public enum Words {
         "fr": ["puis", "ensuite", "et puis"],
         "es": ["luego", "después", "y luego"],
         "it": ["poi", "e poi"],
-        "pt": ["depois", "e depois"],
+        "pt": ["depois", "e depois", "em seguida", "e aí", "daí"],
         "nl": ["dan", "en dan", "daarna"],
     ]
     /// Ending on one of these, the owner is only drawing breath. "do" stays out: "what to do" is often said in English.
@@ -260,11 +260,11 @@ public enum Words {
         "cs": ["otevři", "otevřete", "otevřít", "spusť", "spusťte"],
         "sk": ["otvor", "otvorte", "spusti"],
         "de": ["öffne", "öffnen", "starte"],
-        "pl": ["otwórz", "uruchom"],
-        "fr": ["ouvre", "ouvrez", "lance"],
-        "es": ["abre", "abrir"],
-        "it": ["apri", "avvia"],
-        "pt": ["abre", "abra", "abrir"],
+        "pl": ["otwórz", "otworzyć", "uruchom"],
+        "fr": ["ouvre", "ouvrez", "ouvrir", "lance"],
+        "es": ["abre", "abrir", "abra"],
+        "it": ["apri", "aprire", "avvia"],
+        "pt": ["abre", "abra", "abrir", "inicia", "inicie"],
         "nl": ["open", "start"],
     ]
     /// Words that join two requests, for Live.
@@ -275,7 +275,38 @@ public enum Words {
     /// Little words between the verb and the app name, for Live.
     static let articles: ByLanguage = [
         "en": ["the", "my"], "cs": ["můj", "moji"], "sk": ["môj"], "de": ["den", "die", "das", "mein", "meine"], "pl": ["mój"],
-        "fr": ["le", "la", "les", "mon", "ma"], "es": ["el", "la", "mi"], "it": ["il", "la", "lo"], "pt": ["o", "a", "meu"], "nl": ["de", "het", "mijn"],
+        "fr": ["le", "la", "les", "mon", "ma"], "es": ["el", "la", "mi"], "it": ["il", "la", "lo"], "pt": ["o", "a", "os", "as", "meu", "minha"], "nl": ["de", "het", "mijn"],
+    ]
+    /// "This", "here": the owner means the thing under the pointer. English lives in OpenTalk.points.
+    /// Words that are something common without their accent ("là", "esta") stay out.
+    static let points: ByLanguage = [
+        "cs": ["tohle", "toto", "tento", "tuhle", "tady", "sem", "tam"],
+        "sk": ["toto", "tento", "túto", "tu", "sem", "tam"],
+        "de": ["das hier", "dieser", "diese", "dieses", "diesen", "hier"],
+        "pl": ["tutaj", "tu", "ten", "tę", "tego"],
+        "fr": ["ici", "ça", "ceci", "cela", "ce", "cet", "cette"],
+        "es": ["aquí", "ahí", "esto", "eso", "este", "ese", "esa"],
+        "it": ["qui", "qua", "questo", "questa", "quello", "quella"],
+        "pt": ["aqui", "aí", "ali", "isso", "isto", "esse", "essa", "este", "aquele", "aquela", "nisso", "nesse", "nessa", "neste", "nesta"],
+        "nl": ["hier", "daar", "dit", "deze"],
+    ]
+    /// A whole utterance that changes the pace of slow scrolling.
+    static let faster: ByLanguage = [
+        "en": ["faster", "go faster", "a bit faster", "speed up"],
+        "cs": ["rychleji", "trochu rychleji", "zrychli"], "sk": ["rýchlejšie", "trochu rýchlejšie", "zrýchli"], "de": ["schneller", "etwas schneller"],
+        "pl": ["szybciej", "trochę szybciej"], "fr": ["plus vite", "un peu plus vite", "accélère"], "es": ["más rápido", "un poco más rápido"],
+        "it": ["più veloce", "un po' più veloce", "accelera"], "pt": ["mais rápido", "um pouco mais rápido", "acelera"], "nl": ["sneller", "iets sneller"],
+    ]
+    static let slower: ByLanguage = [
+        "en": ["slower", "go slower", "a bit slower", "slow down"],
+        "cs": ["pomaleji", "trochu pomaleji", "zpomal"], "sk": ["pomalšie", "trochu pomalšie", "spomaľ"], "de": ["langsamer", "etwas langsamer"],
+        "pl": ["wolniej", "trochę wolniej", "zwolnij"], "fr": ["moins vite", "plus lentement", "un peu moins vite", "ralentis"], "es": ["más despacio", "más lento", "un poco más despacio"],
+        "it": ["più piano", "più lento", "un po' più piano", "rallenta"], "pt": ["mais devagar", "mais lento", "um pouco mais devagar", "devagar"], "nl": ["langzamer", "iets langzamer"],
+    ]
+    /// What people call System Settings.
+    static let settings: ByLanguage = [
+        "cs": ["nastavení"], "sk": ["nastavenia"], "de": ["einstellungen"], "pl": ["ustawienia"], "fr": ["réglages", "paramètres", "préférences"],
+        "es": ["ajustes", "configuración", "preferencias"], "it": ["impostazioni", "preferenze"], "pt": ["ajustes", "configurações", "definições", "preferências"], "nl": ["instellingen"],
     ]
 }
 
@@ -283,7 +314,11 @@ public enum Words {
 public struct Spoken: Sendable {
     /// The two-letter language code.
     let code: String
-    let approvals, refusals, stops, offs, fillers, corrections, follows, unfinished, opens, joins, articles: Set<String>
+    let approvals, refusals, stops, offs, fillers, corrections, follows, unfinished, opens, joins, articles, points, faster, slower: Set<String>
+    /// Other names for System Settings.
+    public let settings: Set<String>
+    /// "App", when it stands before the name: "abre o app Notas".
+    let app: String?
 
     init(_ code: String) {
         self.code = code
@@ -293,6 +328,7 @@ public struct Spoken: Sendable {
         approvals = words(Words.approvals); refusals = words(Words.refusals); stops = words(Words.stops); offs = words(Words.offs)
         fillers = words(Words.fillers); corrections = words(Words.corrections); follows = words(Words.follows)
         unfinished = words(Words.unfinished); opens = words(Words.openVerbs); joins = words(Words.joins); articles = words(Words.articles)
+        points = words(Words.points); faster = words(Words.faster); slower = words(Words.slower); settings = words(Words.settings); app = Commands.all[code]?.app
     }
 
     private static let all: [String: Spoken] = Dictionary(uniqueKeysWithValues: SpeechLanguage.codes.map { ($0, Spoken($0)) })

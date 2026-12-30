@@ -95,7 +95,13 @@ public struct Router {
         builtIn.map { row in "- " + row.say.map { "\"\($0)\"" }.joined(separator: ", ") + ": " + row.does + "." }.joined(separator: "\n")
     }
 
-    public mutating func match(_ raw: String, now: TimeInterval) -> Local? {
+    /// The same commands in the language picked under Listening come from Commands. English always works too.
+    public mutating func match(_ raw: String, now: TimeInterval, code: String = SpeechLanguage.current.code) -> Local? {
+        if let said = Commands.english(raw, code: code), let hit = match(english: said, now: now) { return hit }
+        return match(english: raw, now: now)
+    }
+
+    private mutating func match(english raw: String, now: TimeInterval) -> Local? {
         let text = Self.clean(raw), low = text.lowercased()
         guard !text.isEmpty else { return nil }
         if ["stop", "cancel", "stop it", "never mind", "nevermind"].contains(low) { return .stop }

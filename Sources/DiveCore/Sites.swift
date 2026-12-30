@@ -32,12 +32,14 @@ public enum Sites {
         return known.range(of: #"^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$"#, options: .regularExpression) != nil ? known : nil
     }
 
-    public static func url(_ site: String, _ query: String) -> URL? {
+    /// Wikipedia opens in the owner's language.
+    public static func url(_ site: String, _ query: String, code: String = SpeechLanguage.current.code) -> URL? {
         guard let site = name(site) else { return nil }
         guard let entry = table[site] else { return query.isEmpty ? URL(string: "https://\(site)/") : nil }
-        if query.isEmpty { return URL(string: entry.home) }
+        func local(_ address: String) -> String { site == "wikipedia" ? address.replacingOccurrences(of: "//en.", with: "//\(code).") : address }
+        if query.isEmpty { return URL(string: local(entry.home)) }
         let plain = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-        return query.addingPercentEncoding(withAllowedCharacters: plain).flatMap { URL(string: entry.search + $0) }
+        return query.addingPercentEncoding(withAllowedCharacters: plain).flatMap { URL(string: local(entry.search) + $0) }
     }
 
     /// Apps with a search address of their own, so a search in them needs no AI and no Return key.
@@ -46,8 +48,9 @@ public enum Sites {
     public static func own(_ bundle: String) -> String? { own[bundle] }
 
     /// "Search for Coldplay" with Spotify in front, as in "open Spotify, and search for Coldplay".
-    public static func inApp(_ raw: String, bundle: String) -> Step? {
+    public static func inApp(_ said: String, bundle: String, code: String = SpeechLanguage.current.code) -> Step? {
         guard let site = own[bundle] else { return nil }
+        let raw = Commands.english(said, code: code) ?? said
         let query = Router.clean(raw).replacingOccurrences(of: #"(?i)^(search|look up)( for)? "#, with: "", options: .regularExpression)
         // "In my playlist", "that song" and longer tasks need the screen.
         guard query != Router.clean(raw), !query.isEmpty, query.count <= 80, url(site, query) != nil,

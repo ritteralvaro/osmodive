@@ -51,14 +51,14 @@ struct Overlay: View {
         switch state.phase {
         case .question:
             HStack(spacing: 6) {
-                Button("No") { reply(false) }.buttonStyle(HUDButton(primary: false)).accessibilityHint("Escape also says no")
-                Button("Yes") { reply(true) }.buttonStyle(HUDButton(primary: true))
+                Button(Lines.say("No")) { reply(false) }.buttonStyle(HUDButton(primary: false)).accessibilityHint("Escape also says no")
+                Button(Lines.say("Yes")) { reply(true) }.buttonStyle(HUDButton(primary: true))
             }
         case .working:
             // Not a button: while work runs the overlay lets clicks through, so OsmoDive's own clicks reach the app
             // under it. A click here still lands on the Mac and stops the work, as any click or key press does.
             HStack(spacing: 6) {
-                Text("Stop").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                Text(Lines.say("Stop")).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 Keycap("esc")
             }
             .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 4)
