@@ -89,7 +89,7 @@ By default OsmoDive turns your speech into text on your Mac and speaks its own a
 - Keys are saved in your macOS keychain.
 
 ### Spoken replies
-OsmoDive says its short answers out loud. Under Listening > Spoken replies you choose when (off, in hands-free, which is the default, or always), the voice, and the speed. Play Sample lets you hear it.
+OsmoDive says its short answers out loud. When you talk over one, it knows which part you did not hear, so "go on" or "what else?" gets you the rest. Under Listening > Spoken replies you choose when (off, in hands-free, which is the default, or always), the voice, and the speed. Play Sample lets you hear it.
 
 **Talk while it works** is off by default. Switch it on and OsmoDive says a short line such as "On it" when a request needs more than 1.5 seconds, and "Still working on it" on long ones. The lines are fixed, so they need no extra AI turn, and the work goes on while it speaks. In hands-free, talk over it with a few words and it goes quiet and listens.
 

@@ -88,6 +88,29 @@ import Foundation
         lately.filter { $0.until.map { $0 > start - .milliseconds(1500) } ?? true }.map(\.text).joined(separator: " ")
     }
 
+    /// An answer stopped before its end: the whole line and what was not heard of it. Nil when it goes on after all.
+    var onCut: (String, String?) -> Void = { _, _ in }
+    /// How far the voice is in the line: where the word it says now begins.
+    private var place = 0
+    /// Samples of the cloud voice that were handed to the player for this line.
+    private var given = 0
+
+    /// A cloud voice does not say which word it is at, so its place is a guess from the time.
+    private func reach(_ line: Line) -> Int {
+        guard spoken == nil else { return place }
+        guard sounded, let player, let now = player.lastRenderTime, let time = player.playerTime(forNodeTime: now), time.sampleRate > 0 else { return place }
+        let seconds = Double(time.sampleTime) / time.sampleRate, length = Double((line.text as NSString).length)
+        return Int(streamEnded && given > 0 ? length * min(1, seconds * Double(SpokenWire.rate) / Double(given)) : min(length, seconds * 14))
+    }
+
+    private func cut() {
+        if let line, line.kind == .answer {
+            if !paused { place = reach(line) }
+            onCut(line.text, Done.missed(line.text, from: place))
+        }
+        for l in next where l.kind == .answer { onCut(l.text, l.text) }
+    }
+
     /// It went quiet because someone talks over it. `isSpeaking` is false until it goes on.
     private(set) var paused = false
 
@@ -96,6 +119,7 @@ import Foundation
         guard isSpeaking, let line else { return }
         // A line about the work is old by the time it could go on, and a cloud voice that has not sounded yet has nothing to pause.
         guard line.kind != .progress, isAudible else { return stop() }
+        cut()
         paused = true; isSpeaking = false
         hush()
         if spoken != nil { synth.pauseSpeaking(at: .immediate) } else { player?.pause() }
@@ -105,6 +129,7 @@ import Foundation
     func resume() {
         guard paused, line != nil else { return }
         paused = false; isSpeaking = true
+        for l in [line].compactMap({ $0 }) + next { onCut(l.text, nil) }
         if let i = lately.indices.last { lately[i].until = nil }
         if spoken != nil { synth.continueSpeaking() } else { player?.play() }
     }
@@ -114,6 +139,7 @@ import Foundation
     private func hush() { if let i = lately.indices.last, lately[i].until == nil { lately[i].until = .now } }
 
     func stop() {
+        if !paused { cut() }
         count += 1; line = nil; next.removeAll()
         hush()
         endCloud()
@@ -140,7 +166,7 @@ import Foundation
     }
 
     private func begin(_ now: Line) {
-        line = now
+        line = now; place = 0; given = 0
         isSpeaking = true
         lately = lately.suffix(7) + [(now.text, nil)]
         if testing { began.append("\(now.kind)") }
@@ -240,7 +266,7 @@ import Foundation
         guard let buffer = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(samples.count)), let to = buffer.floatChannelData?[0] else { return true }
         buffer.frameLength = AVAudioFrameCount(samples.count)
         samples.withUnsafeBufferPointer { to.update(from: $0.baseAddress!, count: samples.count) }
-        pending += 1
+        pending += 1; given += samples.count
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in self?.played(id) }
         }
@@ -397,6 +423,11 @@ import Foundation
 extension Speaker: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { done(ObjectIdentifier(utterance)) }
     nonisolated func speechSynthesizer(_: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { done(ObjectIdentifier(utterance)) }
+
+    nonisolated func speechSynthesizer(_: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+        let u = ObjectIdentifier(utterance), at = range.location
+        Task { @MainActor [weak self] in if let self, self.spoken == u, !self.paused { self.place = at } }
+    }
 
     private nonisolated func done(_ u: ObjectIdentifier) {
         Task { @MainActor [weak self] in

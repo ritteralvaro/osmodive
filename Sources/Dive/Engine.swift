@@ -147,6 +147,8 @@ private final class NoBrain: Brain {
     /// The last eight requests, what came of them and where, for "no, the other one" and "go back and check that". Memory only, never on disk.
     private var talk: [(at: ContinuousClock.Instant, home: Front?, done: Done)] = []
     private var trail: [String] { get { job.trail } set { job.trail = newValue } }
+    /// Answers that were cut off before their request was over.
+    private var unheard: [String: String] = [:]
     private var recent: [String] { Done.lines(talk.map { ($0.done, Int($0.at.duration(to: .now).ms / 60_000)) }) }
     private var panel: Front? { get { job.panel } set { job.panel = newValue } }
     private var under: pid_t? { get { job.under } set { job.under = newValue } }
@@ -245,6 +247,7 @@ private final class NoBrain: Brain {
             self.watchEyes()
             if self.question == nil { if let left = self.jobs.last { self.status = left.line } else { self.finish(self.status) } }
         }
+        speaker.onCut = { [weak self] line, missed in self?.cut(line, missed) }
         mic.onSpeech = { [weak self] in
             guard let self else { return }
             // A new request: the last one never got a clean end, and a stop was for that one.
@@ -351,6 +354,11 @@ private final class NoBrain: Brain {
     private func own(_ heard: String) -> String? {
         let said = speaker.said(since: speechAt)
         return said.isEmpty ? heard : OwnVoice.rest(heard, spoken: said)
+    }
+
+    /// The owner talked over an answer, so the AI must know what they did not hear of it. Nil when they heard it after all.
+    private func cut(_ answer: String, _ missed: String?) {
+        if let i = talk.lastIndex(where: { $0.done.answer?.trimmingCharacters(in: .whitespacesAndNewlines) == answer }) { talk[i].done.missed = missed } else { unheard[answer] = missed }
     }
 
     /// The words so far. Opens the apps named first, and lets the AI think about the rest early.
@@ -1896,7 +1904,9 @@ private final class NoBrain: Brain {
         if !mark.ignored {
             let end = mark.failed ? "failed" : mark.stopped ? "the owner stopped it" : "done"
             let home = job.home, id = job.id
-            talk.append((.now, home, Done(id: id, said: request, app: home?.name ?? "", steps: trail, answer: mark.said ? job.line : nil, end: end)))
+            var done = Done(id: id, said: request, app: home?.name ?? "", steps: trail, answer: mark.said ? job.line : nil, end: end)
+            done.missed = unheard[job.line.trimmingCharacters(in: .whitespacesAndNewlines)]; unheard = [:]
+            talk.append((.now, home, done))
             if talk.count > 8 { talk.removeFirst() }
             if let home { Task { let t = await screen.title(home); if let i = talk.firstIndex(where: { $0.done.id == id }) { talk[i].done.title = t } } }
         }
