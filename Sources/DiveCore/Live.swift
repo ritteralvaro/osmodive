@@ -19,6 +19,8 @@ public enum Live {
         let words = OpenTalk.key(joined).split(separator: " ").map(String.init)
         // The words are compared without accents, and the app name keeps them: "otevři Kalendář".
         let plain = words.map { Words.fold($0) }
+        // "Abre o Mail procura a fatura": the next command ends the name in every language.
+        let ends = spoken.code == "en" ? [] : Set(plain.filter { verbs.contains(Clauses.english([$0], words: spoken)[0].key) })
         var leads: [Lead] = [], i = 0
         while i < words.count {
             while i < words.count, joins.contains(plain[i]) { i += 1 }
@@ -26,7 +28,7 @@ public enum Live {
             if i < words.count, words[i] == "up" { i += 1 }
             if i < words.count, articles.contains(plain[i]) { i += 1 }
             let from = i
-            while i < words.count, !joins.contains(plain[i]), i == from || !verbs.contains(words[i]) { i += 1 }
+            while i < words.count, !joins.contains(plain[i]), i == from || !(verbs.contains(words[i]) || ends.contains(plain[i])) { i += 1 }
             var name = Array(words[from..<i])
             if name.last == "app" { name.removeLast() }
             if name.isEmpty || name.count > 4 { return leads }

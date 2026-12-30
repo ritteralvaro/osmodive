@@ -80,8 +80,11 @@ public enum OpenTalk: Equatable, Sendable {
         if spoken.unfinished.contains(last) { return 2.2 }
         let tail = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if tail.hasSuffix(",") || tail.hasSuffix("...") || tail.hasSuffix("\u{2026}") || tail.hasSuffix("-") { return 1.6 }
-        if needsObject.contains(last) { return 1.6 }
-        return opensApp(words) ? 0.6 : 0.8
+        // In another language the same rules look at the English twins: "abre o Safari" is whole, "procura" still needs its object.
+        let twins = spoken.code == "en" ? words : Clauses.english(words, words: spoken).map(\.key)
+        if needsObject.contains(last) || needsObject.contains(twins.last ?? "") { return 1.6 }
+        // In these languages an app name often has "the" before it. In English that makes it a common noun: "open the maps".
+        return opensApp(words) || (spoken.code != "en" && opensApp(twins.filter { $0 != "the" })) ? 0.6 : 0.8
     }
 
     /// An open microphone hears other people and videos, so it can refuse a risky step but never approve one.
