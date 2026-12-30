@@ -24,6 +24,8 @@ internal sealed class Settings
     [JsonPropertyName("micDevice")] public string? MicDevice { get; set; }
     /// <summary>The AI: the Claude plan, a local model or an API key. The key itself is in <see cref="Secrets"/>. ChatGPT is not on Windows yet.</summary>
     [JsonPropertyName("model")] public ModelChoice Model { get; set; } = new(ModelKind.Claude);
+    /// <summary>Open OsmoDive when the owner signs in to Windows. On by default.</summary>
+    [JsonPropertyName("startAtLogin")] public bool StartAtLogin { get; set; } = true;
     /// <summary>Ask GitHub once a day for a newer OsmoDive. On by default.</summary>
     [JsonPropertyName("checkUpdates")] public bool CheckUpdates { get; set; } = true;
     /// <summary>Share anonymous usage data (on by default). See <see cref="Usage"/> and the README's privacy section.</summary>

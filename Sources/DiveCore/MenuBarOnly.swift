@@ -12,5 +12,5 @@ public enum MenuBarOnly {
     public static func dockIcon(on: Bool, windowOpen: Bool) -> Bool { !on || windowOpen }
 
     /// Without Accessibility OsmoDive cannot work yet, so the window still opens to say what to do.
-    public static func windowAtStart(on: Bool, trusted: Bool) -> Bool { !on || !trusted }
+    public static func windowAtStart(on: Bool, trusted: Bool, atLogin: Bool = false) -> Bool { !trusted || (!on && !atLogin) }
 }
