@@ -16,6 +16,8 @@ import SwiftUI
     var showEyes: Bool { get set }
     var pictures: Bool { get }
     func setPictures(_ on: Bool)
+    var screenText: Bool { get }
+    func setScreenText(_ on: Bool)
     var speechSetup: SpeechSetup { get }
     /// The shortcut the owner holds to talk.
     var talkKey: TalkKey { get }
@@ -73,6 +75,7 @@ extension Engine: DiveModel {
     @Published var eyes = false
     @Published var showEyes = false
     @Published var pictures = false
+    @Published var screenText = false
     @Published var speechInstalled = true
     @Published var speechReady = true
     @Published var ai = ModelChoice(.claude)
@@ -94,6 +97,7 @@ extension Engine: DiveModel {
     func setEyes(_ on: Bool) { eyes = on }
     func calibrate() {}
     func setPictures(_ on: Bool) { pictures = on }
+    func setScreenText(_ on: Bool) { screenText = on }
     func setUpSpeech() {}
     func use(_ choice: ModelChoice) throws { ai = choice; aiProblem = nil }
 }

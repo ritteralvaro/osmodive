@@ -137,7 +137,7 @@ private final class NoBrain: Brain {
     private final class Opened { var app: (url: URL, bundle: String, at: ContinuousClock.Instant, touches: Int)? }
     private struct Spot { let at: CGPoint, near: CGFloat }
     /// A plan the AI started on words that may not be final. None of its steps run until the final words match.
-    private struct Guess { let key: String, shot: Shot, brain: Brain, lines: AsyncThrowingStream<String, Error>, places: [Place]? }
+    private struct Guess { let key: String, shot: Shot, brain: Brain, lines: AsyncThrowingStream<String, Error>, places: [Place]?, text: [String] }
     private var ahead = Ahead()
     /// When the owner began to say the newest words.
     private var speechAt = ContinuousClock.now
@@ -173,6 +173,12 @@ private final class NoBrain: Brain {
     private var clauses = Clauses.Tracker(), lastWords = "", wordsSince = ContinuousClock.now
     /// Off until the owner switches it on. Then a request that has to see gets one picture at a time.
     @Published private(set) var pictures = !testing && UserDefaults.standard.bool(forKey: "pictures")
+    /// Off until the owner switches it on. Then the text of the front window goes to the AI along with a question.
+    @Published private(set) var screenText = !testing && UserDefaults.standard.bool(forKey: "screenText")
+    func setScreenText(_ on: Bool) {
+        screenText = on
+        if !testing { UserDefaults.standard.set(on, forKey: "screenText") }
+    }
     func setPictures(_ on: Bool) {
         pictures = on
         if !on { jobs.forEach { $0.picture = nil } }
@@ -413,11 +419,18 @@ private final class NoBrain: Brain {
             self.ahead.guesses += 1
             let (seen, note, _) = await self.pointed(shot, OpenTalk.points(text) ? self.ahead.spot : nil)
             guard self.ahead.id == id else { return }
+            let glance = await self.glance(text, seen.bundle) { await self.screen.words(seen.pid) }
+            guard self.ahead.id == id else { return }
             let places = self.places(text)
-            let turn = Prompt.turn(app: seen.app, targets: seen.targets, request: text, history: self.ahead.did, openMic: self.handsFree && !direct, pointing: note, talk: self.recent,
+            let turn = Prompt.turn(app: seen.app, targets: seen.targets, request: text, history: self.ahead.did, openMic: self.handsFree && !direct, text: glance, pointing: note, talk: self.recent,
                                    windows: places, screens: places == nil ? [] : Look.screens(), pictures: self.pictures)
-            self.ahead.guess = Guess(key: key, shot: seen, brain: self.fast, lines: self.fast.lines(for: turn), places: places)
+            self.ahead.guess = Guess(key: key, shot: seen, brain: self.fast, lines: self.fast.lines(for: turn), places: places, text: glance)
         }
+    }
+
+    /// The text of the window in front, sent along with a question. Else the AI first asks to read it, which takes a whole turn more. Password apps stay out.
+    private func glance(_ request: String, _ bundle: String, _ read: () async -> [String]) async -> [String] {
+        screenText && OpenTalk.asks(request) && !Look.secret(bundle) ? await read() : []
     }
 
     // MARK: instant mode
@@ -1355,12 +1368,14 @@ private final class NoBrain: Brain {
         let named = job.direct
         var history = did { didSet { trail = history } }
         trail = did
-        var shot = first, text: [String] = [], brain = guess?.brain ?? job.brain ?? fast, ready = guess, pointing = pointing, lastMiss: String?, finished = false
+        var shot = first, text: [String] = [], glanced = false, brain = guess?.brain ?? job.brain ?? fast, ready = guess, pointing = pointing, lastMiss: String?, finished = false
         var written: [String] = [], before: [String] = [], listed: [Target] = [], repeats = 0, slips = 0
         var wordsOnly = false
         var windows = guess == nil ? places(job.earlier + " " + request) : nil
         job.places = guess?.places ?? []; job.picture = nil; job.looks = 0
         job.doing = .looking(first.app)
+        text = if let guess { guess.text } else { await glance(request, first.bundle) { await words(first) } }
+        glanced = !text.isEmpty; mark.glanced = glanced
         // The next turn, started while the screen was still settling. It runs only if its words match the turn the settled screen gives.
         var next: (turn: String, shot: Shot, brain: Brain, lines: AsyncThrowingStream<String, Error>, sent: ContinuousClock.Instant)?
         var budget = NextTurn(allowed: ai.earlyTurns)
@@ -1557,6 +1572,8 @@ private final class NoBrain: Brain {
             if !again { finished = true; break rounds }
             // Looking again at an unchanged screen is no work to tell about.
             if moved || reading || seeing != nil || listing { job.next = plans.map { ($0, .now) } }
+            // That text was of the screen before these steps.
+            if glanced, moved || reading { text = []; glanced = false }
             // Nothing was done since the last scan, so one read is enough.
             if moved {
                 // Plain rounds only. Anything that adds to the next turn after this wait would make an early one wrong.
@@ -1911,7 +1928,7 @@ private final class NoBrain: Brain {
     // MARK: showing and timing
 
     fileprivate struct Mark {
-        var why = "", lane = "", speech = 0.0, scan = 0.0, asked = false, failed = false, stopped = false, said = false, read = false, rounds = 0, mismatched = 0, guesses = 0, guessed = false, ignored = false, rejoined = false, pointed = false, together = 1, ahead: Double?
+        var why = "", lane = "", speech = 0.0, scan = 0.0, asked = false, failed = false, stopped = false, said = false, read = false, rounds = 0, mismatched = 0, guesses = 0, guessed = false, ignored = false, rejoined = false, pointed = false, glanced = false, together = 1, ahead: Double?
         var brain: Double?, first: Double?, steps = 0, pictures = 0, pixels = 0
         var settle = 0.0, settles = 0, lead = 0.0, nextUsed = 0, nextDropped = 0
         /// Instant mode: ms from the start of this part to the end of talk. Simultaneous: how many parts the request had.
@@ -1950,6 +1967,7 @@ private final class NoBrain: Brain {
         if job.live != nil { row["instant"] = true; if let i = mark.instant { row["instant_lead_ms"] = Int(i) } }
         if mark.split > 0 { row["split"] = mark.split }
         if mark.rejoined { row["rejoined"] = true }
+        if mark.glanced { row["text_first"] = true }
         lastTiming = row
         if !mark.ignored, !mark.rejoined {
             Usage.task(failed: mark.failed, stopped: mark.stopped, steps: mark.steps, totalMs: Int(job.released.duration(to: .now).ms), firstMs: mark.first, errorKind: mark.kind, errorCode: mark.code, lane: mark.lane)
