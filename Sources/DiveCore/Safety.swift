@@ -29,6 +29,12 @@ public enum Safety {
     /// Typed text reaches a shell in these apps, so every entry is shown and asked.
     public static func runsCode(_ bundle: String) -> Bool { bundle.isEmpty || hit(codeApps, bundle) }
 
+    /// Apps for writing a document. Return in the text only starts a new line there: nothing can be sent or submitted with it.
+    private static let documents: Set<String> = ["com.apple.Notes", "com.apple.TextEdit", "com.apple.Stickies", "com.apple.journal",
+                                                 "com.apple.Pages", "com.apple.iWork.Pages", "com.microsoft.Word", "net.shinyfrog.bear"]
+    /// The cursor is in the text of a document, not in a field such as a title, a name or a search.
+    static func inDocument(_ field: Target?, _ bundle: String) -> Bool { documents.contains(bundle) && field?.role == "textarea" }
+
     /// Characters that a question cannot show truthfully: line breaks, controls, invisible and text-direction marks.
     private static func hidden(_ c: Unicode.Scalar) -> Bool {
         switch c.properties.generalCategory {
@@ -198,7 +204,7 @@ public enum Safety {
                 if text.unicodeScalars.contains(where: hidden) { return .deny("I only type one plain line at a time in this app.") }
                 return .confirm("Type this here? \(text)")
             }
-            if text.contains(where: \.isNewline) { return .confirm("Type several lines? Line breaks can send a message.") }
+            if text.contains(where: \.isNewline), !inDocument(target ?? focus, bundle) { return .confirm("Type several lines? Line breaks can send a message.") }
             return .allow
         case .key(let keys):
             let combo = (Keys.modifiers.filter(keys.contains) + keys.filter { !Keys.modifiers.contains($0) }).joined(separator: "+")
@@ -209,7 +215,7 @@ public enum Safety {
             if safeCombos.contains(combo) && !(combo == "cmd+r" && runsCode(bundle)) || keys.allSatisfy(safeKeys.contains) { return .allow }
             if combo == "return" {
                 // The role comes from the search subrole. Labels are app text and never decide.
-                if !runsCode(bundle), focus?.role == "search" { return .allow }
+                if !runsCode(bundle), focus?.role == "search" || inDocument(focus, bundle) { return .allow }
                 return .confirm("Press Return? It can send or submit.")
             }
             // Outside a text field a single key can be an app shortcut.
