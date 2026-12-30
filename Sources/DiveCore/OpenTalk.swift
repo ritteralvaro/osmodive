@@ -84,6 +84,16 @@ public enum OpenTalk: Equatable, Sendable {
         return opensApp(words) ? 0.6 : 0.8
     }
 
+    /// The new words go on with a sentence that a pause cut in two: "search for the best" and then "place to see whales".
+    /// `gap`: seconds between the last word before and the first word now. Only for a request that has done nothing yet, so reading both halves as one loses nothing.
+    public static func goesOn(_ text: String, after before: String, gap: Double, words: Spoken = .current) -> Bool {
+        guard gap >= 0, kind(text, words: words) == .request, !corrects(text, words: words), !follows(text, words: words) else { return false }
+        // It plainly stopped half way, so the rest may take a while.
+        if pause(after: before, words: words) >= 1 { return gap < 6 }
+        // A new command is a second request, and both can run at the same time.
+        return gap < 2.5 && !Clauses.begins(text)
+    }
+
     /// An open microphone hears other people and videos, so it can refuse a risky step but never approve one.
     public static func refuses(_ text: String, words: Spoken = .current) -> Bool {
         words.refusals.contains(plain(text)) || kind(text, words: words) == .stop

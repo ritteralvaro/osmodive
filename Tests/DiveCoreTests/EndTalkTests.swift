@@ -27,6 +27,28 @@ private func oldPause(_ text: String) -> Double {
     #expect(OpenTalk.pause(after: "Open Spotify and") == 2.2)
 }
 
+@Test func aBreathInAnotherLanguageIsNotTheEnd() {
+    let half: [(String, [String])] = [
+        ("pt", ["o texto na tela está diferente do que", "abre a pasta do", "procura no", "manda pra", "escreve que", "coloca na"]),
+        ("es", ["abre la carpeta del", "busca algo que", "ve al"]), ("fr", ["cherche ce que", "va au"]), ("it", ["apri la cartella del", "vai alla"]), ("de", ["geh zum", "öffne den"]),
+    ]
+    for (id, texts) in half { for t in texts { #expect(OpenTalk.pause(after: t, words: Spoken.language(id)) == 2.2, "\(t)") } }
+    for t in ["abre o Safari", "que horas são", "procura baleias", "ele não lê tudo"] { #expect(OpenTalk.pause(after: t, words: Spoken.language("pt")) < 1, "\(t)") }
+}
+
+@Test func aSentenceCutByAPauseIsOneRequest() {
+    let en = Spoken.language("en"), pt = Spoken.language("pt")
+    #expect(OpenTalk.goesOn("place to see whales", after: "Search for the best", gap: 1.4, words: en))
+    #expect(OpenTalk.goesOn("place to see whales", after: "Search for the", gap: 4, words: en), "it plainly stopped half way")
+    #expect(!OpenTalk.goesOn("place to see whales", after: "Search for the best", gap: 4, words: en))
+    #expect(!OpenTalk.goesOn("Open Notes", after: "Play some jazz", gap: 1.4, words: en), "a second command runs beside the first")
+    #expect(!OpenTalk.goesOn("then send it", after: "Write to Anna", gap: 1.4, words: en))
+    #expect(!OpenTalk.goesOn("no, the other one", after: "Click the button", gap: 1.4, words: en))
+    #expect(!OpenTalk.goesOn("stop", after: "Search for the", gap: 1.4, words: en) && !OpenTalk.goesOn("okay", after: "Search for the", gap: 1.4, words: en))
+    #expect(!OpenTalk.goesOn("place to see whales", after: "Search for the", gap: -1, words: en), "words that began before the others ended")
+    #expect(OpenTalk.goesOn("ele entendeu", after: "o texto na tela está diferente do que", gap: 3, words: pt))
+}
+
 @Test func pauseKeepsTheEngineContract() {
     // Engine plans early only when the pause is under 1 s, so whole requests stay under it and unfinished ones stay over it.
     #expect(OpenTalk.pause(after: "Open Notes.") < 1 && OpenTalk.pause(after: "set a timer for 5") < 1 && OpenTalk.pause(after: "Play some jazz.") < 1 && OpenTalk.pause(after: "") == 0.8)
