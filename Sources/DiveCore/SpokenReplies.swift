@@ -102,7 +102,7 @@ public enum ProgressLine {
 
 /// The voice that speaks the replies.
 public enum SpokenVoice: Codable, Equatable, Sendable {
-    /// A macOS voice. Nil is automatic: the best one installed for the speech language.
+    /// A macOS voice. Nil is automatic, and VoiceRanking.mac is the voice the owner chose for the whole Mac.
     case system(String?)
     /// An ElevenLabs voice, including the owner's own cloned ones. The key is the one the Voice connector uses.
     case elevenlabs(voice: String)
@@ -173,7 +173,21 @@ public enum VoiceRanking {
     static let novelty: Set<String> = ["Albert", "BadNews", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Deranged", "GoodNews",
                                        "Hysterical", "Organ", "Princess", "Trinoids", "Whisper", "Zarvox"]
 
-    /// Voices nobody should pick: joke voices, Eloquence (an old robotic engine), and Siri voices, which other apps cannot speak with.
+    /// The voice set in System Settings > Accessibility > Read & Speak. That may be a Siri voice: macOS shows those to no other app,
+    /// but an app may speak in the system voice, whichever it is.
+    public static let mac = "mac"
+
+    /// Speak in the Mac's own voice? Yes when the owner picked it, and in Automatic when only Basic voices are installed for the language:
+    /// the owner chose the system voice, or macOS did, and it is never worse than those. A Mac in another language would read with the
+    /// wrong accent, so there the voices of the speech language speak. `system` is the language of the Mac.
+    public static func usesMac(_ id: String?, from voices: [SystemVoice], language: String, system: String) -> Bool {
+        guard code(system) == code(language) else { return false }
+        if let id, id == mac { return true }
+        if let id, ranked(voices, language: language).contains(where: { $0.id == id }) { return false }
+        return (automatic(voices, language: language)?.quality ?? .compact) == .compact
+    }
+
+    /// Voices nobody should pick: joke voices, Eloquence (an old robotic engine), and Siri voices, which other apps cannot load by name.
     public static func hidden(_ v: SystemVoice) -> Bool {
         let id = v.id.lowercased()
         if v.novelty || id.contains(".eloquence.") || id.contains(".siri.") { return true }

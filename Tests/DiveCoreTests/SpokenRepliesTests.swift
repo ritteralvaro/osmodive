@@ -85,6 +85,22 @@ private let installed: [SystemVoice] = [
     #expect(voices.last!.label == "Anna (Premium)" && installed[0].label == "Samantha")
 }
 
+@Test func theSystemVoiceSpeaksWhenOnlyBasicVoicesAreInstalled() {
+    let premium = installed + [SystemVoice(id: "com.apple.voice.premium.en-US.Ava", name: "Ava", language: "en-US", quality: .premium)]
+    let samantha = "com.apple.voice.compact.en-US.Samantha"
+    // Automatic, and a chosen voice that is gone.
+    #expect(VoiceRanking.usesMac(nil, from: installed, language: "en-US", system: "en-BR"))
+    #expect(VoiceRanking.usesMac("gone", from: installed, language: "en-US", system: "en-US"))
+    #expect(VoiceRanking.usesMac(nil, from: [], language: "pt-BR", system: "pt-BR"))
+    #expect(!VoiceRanking.usesMac(nil, from: premium, language: "en-US", system: "en-US"))
+    // The owner's pick always wins.
+    #expect(!VoiceRanking.usesMac(samantha, from: installed, language: "en-US", system: "en-US"))
+    #expect(VoiceRanking.usesMac(VoiceRanking.mac, from: premium, language: "en-US", system: "en-US"))
+    // An English system voice must not read Czech.
+    #expect(!VoiceRanking.usesMac(nil, from: installed, language: "cs-CZ", system: "en-US"))
+    #expect(!VoiceRanking.usesMac(VoiceRanking.mac, from: installed, language: "cs-CZ", system: "en-US"))
+}
+
 @Test func automaticNeverPicksANoveltyVoice() {
     let jokes = installed.filter { $0.id.contains("synthesis.voice.Zarvox") || $0.novelty }
     #expect(VoiceRanking.automatic(jokes, language: "en-US") == nil)
