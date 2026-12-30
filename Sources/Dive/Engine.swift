@@ -135,6 +135,8 @@ private final class NoBrain: Brain {
     /// A plan the AI started on words that may not be final. None of its steps run until the final words match.
     private struct Guess { let key: String, shot: Shot, brain: Brain, lines: AsyncThrowingStream<String, Error>, places: [Place]? }
     private var ahead = Ahead()
+    /// When the owner began to say the newest words.
+    private var speechAt = ContinuousClock.now
     private var quietUntil = ContinuousClock.now, heldSince = ContinuousClock.now, heldFor = ""
     private var router = Router()
     private var request: String { job.text }
@@ -245,6 +247,7 @@ private final class NoBrain: Brain {
             guard let self else { return }
             // A new request: the last one never got a clean end, and a stop was for that one.
             self.fresh()
+            self.speechAt = .now
             guard self.question == nil else { return }
             if self.running { if self.handsFree, !self.nameOnly, !self.speaker.isSpeaking { self.heldFor = "-"; self.holdStill("") }; return }
             self.begin()
@@ -811,6 +814,7 @@ private final class NoBrain: Brain {
         var r = router
         if jobs.contains(where: { $0.text.searchKey == text.searchKey || Clauses.same($0.whole, text) }) || waiting.contains(where: { $0.searchKey == text.searchKey }),
            r.match(text, now: ProcessInfo.processInfo.systemUptime) == nil { return finish("Already on it") }
+        if handsFree, !queued, !voice, named == nil, let whole = rejoined(text) { return handle(whole, from: release) }
         endGlide()
         quietUntil = .now
         let others = jobs, changes = OpenTalk.corrects(text)
@@ -835,6 +839,18 @@ private final class NoBrain: Brain {
             return
         }
         launch(text, named: named != nil, after: after, target: target, scan: scan, before: before, released: at, heard: started, deciding: !others.isEmpty && after.isEmpty)
+    }
+
+    /// The owner paused in the middle of a sentence, and the first half already became a request. While that one has done nothing, both halves are one request.
+    private func rejoined(_ text: String) -> String? {
+        guard question == nil, jobs.count == 1, waiting.isEmpty, let half = jobs.first, half.owner == nil, half.live == nil, half.after.isEmpty,
+              half.mark.steps == 0, half.mark.first == nil, !half.mark.said, hands != half.id,
+              OpenTalk.goesOn(text, after: half.text, gap: half.released.duration(to: speechAt).ms / 1000) else { return nil }
+        half.mark.rejoined = true
+        half.task?.cancel(); half.ended = true
+        Self.$current.withValue(half) { log() }
+        jobs.removeAll { $0 === half }; refresh()
+        return (half.direct ? "Dive, " : "") + half.text + " " + text
     }
 
     /// Starts one request. `target` is a running request these words change.
@@ -1825,7 +1841,7 @@ private final class NoBrain: Brain {
     // MARK: showing and timing
 
     fileprivate struct Mark {
-        var why = "", lane = "", speech = 0.0, scan = 0.0, asked = false, failed = false, stopped = false, said = false, read = false, rounds = 0, mismatched = 0, guesses = 0, guessed = false, ignored = false, pointed = false, together = 1, ahead: Double?
+        var why = "", lane = "", speech = 0.0, scan = 0.0, asked = false, failed = false, stopped = false, said = false, read = false, rounds = 0, mismatched = 0, guesses = 0, guessed = false, ignored = false, rejoined = false, pointed = false, together = 1, ahead: Double?
         var brain: Double?, first: Double?, steps = 0, pictures = 0, pixels = 0
         var settle = 0.0, settles = 0, lead = 0.0, nextUsed = 0, nextDropped = 0
         /// Instant mode: ms from the start of this part to the end of talk. Simultaneous: how many parts the request had.
@@ -1863,12 +1879,13 @@ private final class NoBrain: Brain {
         if let f = mark.first { row["first_action_ms"] = Int(f) }
         if job.live != nil { row["instant"] = true; if let i = mark.instant { row["instant_lead_ms"] = Int(i) } }
         if mark.split > 0 { row["split"] = mark.split }
+        if mark.rejoined { row["rejoined"] = true }
         lastTiming = row
-        if !mark.ignored {
+        if !mark.ignored, !mark.rejoined {
             Usage.task(failed: mark.failed, stopped: mark.stopped, steps: mark.steps, totalMs: Int(job.released.duration(to: .now).ms), firstMs: mark.first, errorKind: mark.kind, errorCode: mark.code, lane: mark.lane)
         }
         // Words that were left alone were not part of this conversation.
-        if !mark.ignored {
+        if !mark.ignored, !mark.rejoined {
             let end = mark.failed ? "failed" : mark.stopped ? "the owner stopped it" : "done"
             let home = job.home, id = job.id
             talk.append((.now, home, Done(id: id, said: request, app: home?.name ?? "", steps: trail, answer: mark.said ? job.line : nil, end: end)))
