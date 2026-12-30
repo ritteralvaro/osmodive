@@ -110,6 +110,32 @@ public enum OpenTalk: Equatable, Sendable {
         words.refusals.contains(plain(text)) || kind(text, words: words) == .stop
     }
 
-    /// A spoken yes to a question, from holding right Option only. The whole answer must be one of Words.approvals.
+    /// What the owner's words mean while a question is open.
+    public enum Answer: Equatable, Sendable {
+        case yes, no
+        /// Something else for the request that asks, such as "no, the other one". It must not do the step it asked about.
+        case instead
+        /// For it, or for someone in the room. The AI decides, and the question stays open.
+        case maybe
+        case nothing
+    }
+
+    /// A no always counts. The open microphone never approves: a yes takes a click or the talk key.
+    /// `held`: the owner holds the talk key, so all words are certainly theirs and for this question.
+    public static func answer(_ text: String, held: Bool = false, after: Bool = true, nameOnly: Bool = false, words: Spoken = .current) -> Answer {
+        let named = direct(text), own = named ?? text, called = held || named != nil
+        if refuses(text, words: words) || refuses(own, words: words) { return .no }
+        if approves(own, words: words) { return held ? .yes : .nothing }
+        switch kind(own, words: words) {
+        case .stop: return .no
+        case .ignore: return held ? .no : .nothing
+        case .off: return held ? .no : .maybe
+        case .request:
+            if called || !nameOnly && after && corrects(own, words: words) { return .instead }
+            return nameOnly ? .nothing : .maybe
+        }
+    }
+
+    /// A spoken yes to a question, from holding the talk key only. The whole answer must be one of Words.approvals.
     public static func approves(_ text: String, words: Spoken = .current) -> Bool { words.approvals.contains(plain(text)) }
 }

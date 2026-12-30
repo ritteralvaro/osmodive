@@ -173,7 +173,7 @@ We have not found a local model we can recommend yet. Tested with Ollama 0.40.11
 The [built-in voice commands](#built-in-voice-commands) need no model.
 
 ## Two modes
-- **Ask before risky steps** (default): sending, deleting and paying wait for your Yes. In hands-free, Yes needs a click, because the microphone hears other people too.
+- **Ask before risky steps** (default): sending, deleting and paying wait for your Yes. In hands-free, OsmoDive reads the question out loud when spoken replies are on, and "no" always works. Yes needs a click, or your voice while you hold the talk key, because the microphone hears other people too. You can also say what is wrong or what to do instead: "no, the other one" drops that step and changes the request.
 - **Never ask:** every step runs, including sending, deleting and paying.
 
 Password fields and dangerous shell text are refused in both. So are web addresses you did not say: it searches for them instead. With "Never ask" it types in a terminal, code editor or AI app only when you name that app or it was in front when you spoke. Requests from a connected voice model always ask before risky steps, even with "Never ask" on, and they never type an email address, phone number or web address you did not say. These checks are rules written in code. They lower the risk, and they cannot catch everything.

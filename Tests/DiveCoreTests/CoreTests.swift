@@ -592,3 +592,22 @@ private func typicalMiss(_ fit: GazeFit, turn: Double, shift: Double) -> Double 
         #expect(Safety.check(back, target: nil, focus: text, bundle: app) != .allow && Safety.check(lines, target: nil, focus: text, bundle: app) != .allow, "\(app)")
     }
 }
+
+@Test func theOpenMicrophoneNeverApproves() {
+    func answer(_ t: String, name: Bool = false, l: String = "en") -> OpenTalk.Answer { OpenTalk.answer(t, nameOnly: name, words: .language(l)) }
+    for t in ["yes", "Yes.", "OsmoDive, yes", "do it", "go ahead"] { #expect(answer(t) == .nothing, "\(t)") }
+    #expect(answer("Sim.", l: "pt") == .nothing && answer("No.") == .no && answer("Stop") == .no && answer("Não", name: true, l: "pt") == .no)
+}
+
+@Test func otherWordsChangeTheRequestThatAsks() {
+    func answer(_ t: String, held: Bool = false, after: Bool = true, name: Bool = false, l: String = "en") -> OpenTalk.Answer {
+        OpenTalk.answer(t, held: held, after: after, nameOnly: name, words: .language(l))
+    }
+    #expect(answer("no, the other one") == .instead && answer("não, era para abrir o Safari", l: "pt") == .instead)
+    #expect(answer("OsmoDive, open Safari") == .instead && answer("OsmoDive, open Safari", name: true) == .instead)
+    // It may be someone else in the room, so the AI decides and the question stays.
+    #expect(answer("that is the wrong window") == .maybe && answer("você está na janela errada", l: "pt") == .maybe && answer("no, the other one", after: false) == .maybe)
+    #expect(answer("that is the wrong window", name: true) == .nothing && answer("okay") == .nothing)
+    // With the talk key held, every word is the owner's.
+    #expect(answer("that is the wrong window", held: true) == .instead && answer("Yes", held: true) == .yes && answer("no", held: true) == .no && answer("um", held: true) == .no)
+}

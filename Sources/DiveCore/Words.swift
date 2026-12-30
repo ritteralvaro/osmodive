@@ -141,7 +141,7 @@ public enum Words {
     /// Spoken lists by language. English is the exact list OsmoDive always had; another language adds to it.
     typealias ByLanguage = [String: [String]]
 
-    /// A whole answer that says yes to a question. Only holding right Option answers, never the open microphone.
+    /// A whole answer that says yes to a question. Only holding the talk key answers, never the open microphone.
     static let approvals: ByLanguage = [
         "en": ["yes", "yes please", "yeah", "yep", "do it", "go ahead", "confirm"],
         "cs": ["ano", "ano prosím", "udělej to", "potvrdit", "potvrzuji", "potvrzuju"],

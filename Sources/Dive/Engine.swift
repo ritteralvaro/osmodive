@@ -161,6 +161,9 @@ private final class NoBrain: Brain {
     private let ring = EyeRing()
     /// Hands-free reacts only to words that start with its name. "Stop" always works.
     @Published var nameOnly = !testing && UserDefaults.standard.bool(forKey: "nameOnly") { didSet { if !testing { UserDefaults.standard.set(nameOnly, forKey: "nameOnly") }; begin() } }
+    /// The request that asks, and when its question came up.
+    private var asker: Job?
+    private var questionAt = ContinuousClock.now
     /// Each finished command starts while the owner says the rest. Off at first: see README.
     @Published var instant = !testing && UserDefaults.standard.bool(forKey: "instant") { didSet { if !testing { UserDefaults.standard.set(instant, forKey: "instant") } } }
     /// Separate tasks joined by "also", "at the same time" or "meanwhile" run as parallel requests. On at first.
@@ -637,7 +640,15 @@ private final class NoBrain: Brain {
         if speaker.isAudible, !mic.echoCancelled { return }
         // The owner stopped everything part way through these words.
         if said.hushed { return }
-        if question != nil { if OpenTalk.refuses(text) { reply(false) }; return }
+        var instead: Job?
+        if question != nil {
+            switch OpenTalk.answer(text, after: speechAt > questionAt, nameOnly: nameOnly) {
+            case .no: return reply(false)
+            case .yes, .nothing: return
+            case .instead: instead = asker
+            case .maybe: break
+            }
+        }
         if OpenTalk.calls(text) {
             calledUntil = .now + .seconds(8); quietUntil = max(quietUntil, .now + .seconds(3))
             return running ? () : finish("Yes?")
@@ -665,7 +676,7 @@ private final class NoBrain: Brain {
                 }
             }
             if !running { stepAside() }
-            handle(text, from: .now - .milliseconds(Int(quiet * 1000)))
+            handle(text, from: .now - .milliseconds(Int(quiet * 1000)), answered: true, instead: instead)
         }
     }
 
@@ -816,18 +827,25 @@ private final class NoBrain: Brain {
     }
 
     func reply(_ yes: Bool) {
-        question = nil
+        question = nil; asker = nil
+        // The answer is there, so the question need not be read to the end.
+        speaker.stop()
         grace = .now + .milliseconds(700)
         answer?.resume(returning: yes); answer = nil
     }
 
     /// `voice`: a connected voice model asked for it. Such a request is never split into parts and never ends the owner's own talk.
-    func handle(_ text: String, from release: ContinuousClock.Instant? = nil, queued: Bool = false, voice: Bool = false) {
+    /// `answered`: with a question open, the caller has already looked for a yes or a no. `instead`: the request that asks and that these words change.
+    func handle(_ text: String, from release: ContinuousClock.Instant? = nil, queued: Bool = false, voice: Bool = false, answered: Bool = false, instead: Job? = nil) {
         // A queued request starts by itself. The owner may be saying something else at that moment.
         if !queued { if let release { released = release }; heardAt = .now }
-        if question != nil {
-            let yes = OpenTalk.approves(text)
-            return reply(yes)
+        var instead = instead
+        if question != nil, !answered {
+            switch OpenTalk.answer(text, held: true) {
+            case .yes: return reply(true)
+            case .instead: instead = asker
+            case .no, .maybe, .nothing: return reply(false)
+            }
         }
         if !queued, !voice, closeLive(text) { return }
         let named = OpenTalk.direct(text), text = named ?? text
@@ -841,7 +859,7 @@ private final class NoBrain: Brain {
         quietUntil = .now
         let others = jobs, changes = OpenTalk.corrects(text)
         // Words from the owner's own key press are certainly for the one running request. An open microphone hears others too, so there the AI decides.
-        let target = !queued && changes && others.count == 1 && (!handsFree || named != nil) ? others.first : nil
+        let target = instead ?? (!queued && changes && others.count == 1 && (!handsFree || named != nil) ? others.first : nil)
         guard target != nil || changes || jobs.count < Self.most else {
             if waiting.count < 5 { waiting.append(text); show(Lines.say("Next: %@", text)) }
             return
@@ -860,7 +878,15 @@ private final class NoBrain: Brain {
             }
             return
         }
-        launch(text, named: named != nil, after: after, target: target, scan: scan, before: before, released: at, heard: started, deciding: !others.isEmpty && after.isEmpty)
+        var notes: [String] = []
+        if let question, let asker {
+            // Words that are no yes: that step is off. When the AI must decide whose words they are, the question stays open.
+            notes = [target === asker
+                ? "note: request #\(asker.id) was waiting for the owner's yes to \(Prompt.quote(question, 200)). They said this instead, so do not do that step unless these words ask for it"
+                : "note: request #\(asker.id) waits for the owner's yes to \(Prompt.quote(question, 200)). Words that say it is wrong, or what to do instead, change it: take \(asker.id) first"]
+            if target === asker { reply(false) }
+        }
+        launch(text, named: named != nil, after: after, target: target, scan: scan, before: before, released: at, heard: started, notes: notes, deciding: !others.isEmpty && after.isEmpty)
     }
 
     /// The owner paused in the middle of a sentence, and the first half already became a request. While that one has done nothing, both halves are one request.
@@ -972,6 +998,7 @@ private final class NoBrain: Brain {
     private func take(_ old: Job) -> String {
         let steps = old.trail.suffix(12).map { Prompt.cut($0, 120) }.joined(separator: "; ")
         old.mark.stopped = true
+        if old === asker { reply(false) }
         old.task?.cancel(); old.ended = true
         Self.$current.withValue(old) { log() }
         jobs.removeAll { $0 === old }
@@ -1610,7 +1637,10 @@ private final class NoBrain: Brain {
             mark.asked = true
             let before = job.line
             show("Waiting for your yes")
-            question = ask; hide?.cancel(); visible = true
+            question = ask; asker = job; hide?.cancel(); visible = true
+            // A connected voice model reads its own questions.
+            questionAt = .now
+            if job.owner == nil, speaker.settings.when.speaks(handsFree: handsFree) { speaker.say(ask, language: language.id) }
             status = jobs.count > 1 ? "\(request.prefix(40)): \(ask)" : ask
             let timer = Task { [weak self] in try? await sleepMS(30_000); if !Task.isCancelled { self?.reply(false) } }
             let yes = await withCheckedContinuation { answer = $0 }
