@@ -39,7 +39,7 @@ public struct SpokenReplies: Codable, Equatable, Sendable {
     public var when: When = .handsFree
     public var voice: SpokenVoice = .system(nil)
     public var speed: Speed = .normal
-    /// Short lines such as "On it." while a slow request runs. Off until the owner switches it on.
+    /// Says what it is doing while a slow request runs, see ProgressTalk. Off until the owner switches it on.
     public var progress = false
 
     public init(when: When = .handsFree, voice: SpokenVoice = .system(nil), speed: Speed = .normal, progress: Bool = false) {
@@ -67,42 +67,9 @@ public struct SpokenReplies: Codable, Equatable, Sendable {
     }
 }
 
-/// What OsmoDive says while it works. Fixed lines, so they cost no model turn, take no time and never slow a step.
-/// They say that work goes on, never that something is done.
-public enum ProgressLine {
-    /// Seconds after the end of talk. A request that acts before the first one stays silent then.
-    public static let waits: [Double] = [1.5, 12, 30]
-
-    /// May line number `n` be spoken now? Heard means the AI has answered, so the words were a request and not talk in the room.
-    public static func due(_ n: Int, seconds: Double, acted: Bool, named: Bool, heard: Bool) -> Bool {
-        guard waits.indices.contains(n), seconds >= waits[n], named || heard else { return false }
-        return n > 0 || !acted
-    }
-
-    public static func text(_ n: Int, request: String, language: String) -> String {
-        let first = n == 0
-        switch VoiceRanking.code(language) {
-        case "cs": return first ? "Pracuji na tom." : "Pořád na tom pracuji."
-        case "sk": return first ? "Pracujem na tom." : "Stále na tom pracujem."
-        case "de": return first ? "Bin dran." : "Ich bin noch dran."
-        case "es": return first ? "Voy." : "Sigo en ello."
-        case "fr": return first ? "Je m'en occupe." : "J'y travaille encore."
-        case "it": return first ? "Ci penso io." : "Ci sto ancora lavorando."
-        case "nl": return first ? "Ik ben ermee bezig." : "Ik ben er nog mee bezig."
-        case "pl": return first ? "Już się tym zajmuję." : "Nadal nad tym pracuję."
-        case "pt": return first ? "Estou tratando disso." : "Ainda estou trabalhando nisso."
-        default:
-            guard first else { return "Still working on it." }
-            let words = Set(request.lowercased().split { !$0.isLetter }.map(String.init))
-            if !words.isDisjoint(with: ["find", "search", "check", "look", "what", "which", "where", "who", "when", "how"]) { return "Let me look." }
-            return "On it."
-        }
-    }
-}
-
 /// The voice that speaks the replies.
 public enum SpokenVoice: Codable, Equatable, Sendable {
-    /// A macOS voice. Nil is automatic: the best one installed for the speech language.
+    /// A macOS voice. Nil is automatic, and VoiceRanking.mac is the voice the owner chose for the whole Mac.
     case system(String?)
     /// An ElevenLabs voice, including the owner's own cloned ones. The key is the one the Voice connector uses.
     case elevenlabs(voice: String)
@@ -173,7 +140,21 @@ public enum VoiceRanking {
     static let novelty: Set<String> = ["Albert", "BadNews", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Deranged", "GoodNews",
                                        "Hysterical", "Organ", "Princess", "Trinoids", "Whisper", "Zarvox"]
 
-    /// Voices nobody should pick: joke voices, Eloquence (an old robotic engine), and Siri voices, which other apps cannot speak with.
+    /// The voice set in System Settings > Accessibility > Read & Speak. That may be a Siri voice: macOS shows those to no other app,
+    /// but an app may speak in the system voice, whichever it is.
+    public static let mac = "mac"
+
+    /// Speak in the Mac's own voice? Yes when the owner picked it, and in Automatic when only Basic voices are installed for the language:
+    /// the owner chose the system voice, or macOS did, and it is never worse than those. A Mac in another language would read with the
+    /// wrong accent, so there the voices of the speech language speak. `system` is the language of the Mac.
+    public static func usesMac(_ id: String?, from voices: [SystemVoice], language: String, system: String) -> Bool {
+        guard code(system) == code(language) else { return false }
+        if let id, id == mac { return true }
+        if let id, ranked(voices, language: language).contains(where: { $0.id == id }) { return false }
+        return (automatic(voices, language: language)?.quality ?? .compact) == .compact
+    }
+
+    /// Voices nobody should pick: joke voices, Eloquence (an old robotic engine), and Siri voices, which other apps cannot load by name.
     public static func hidden(_ v: SystemVoice) -> Bool {
         let id = v.id.lowercased()
         if v.novelty || id.contains(".eloquence.") || id.contains(".siri.") { return true }

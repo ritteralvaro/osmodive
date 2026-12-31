@@ -3,7 +3,7 @@ import DiveCore
 import SwiftUI
 
 enum SpokenSettingsLinks {
-    /// Accessibility > Read & Speak (Spoken Content on older macOS), where Premium voices download for free.
+    /// Accessibility > Read & Speak (Spoken Content on older macOS), with the system voice and the free Premium voices.
     static let spokenContent = URL(string: "x-apple.systempreferences:com.apple.preference.universalaccess?SpokenContent")!
     /// Kokoro-FastAPI's defaults, filled in when the owner picks "Own server".
     static let kokoro = SpokenVoice.server(address: "http://localhost:8880/v1", model: "kokoro", voice: "af_heart")
@@ -27,12 +27,18 @@ struct SpokenRepliesSettings<M: DiveModel>: View {
     private var language: String { engine.language.id }
     private var ranked: [SystemVoice] { VoiceRanking.ranked(speaker.systemVoices, language: language) }
     private var automatic: SystemVoice? { VoiceRanking.automatic(speaker.systemVoices, language: language) }
+    /// The Mac's own voice can speak this language, and does so now.
+    private var hasMac: Bool { VoiceRanking.usesMac(VoiceRanking.mac, from: speaker.systemVoices, language: language, system: Speaker.macLanguage) }
+    private var usesMac: Bool { if case .system(let id) = settings.voice { VoiceRanking.usesMac(id, from: speaker.systemVoices, language: language, system: Speaker.macLanguage) } else { false } }
+    private var automaticName: String? {
+        VoiceRanking.usesMac(nil, from: speaker.systemVoices, language: language, system: Speaker.macLanguage) ? "System voice" : automatic?.name
+    }
     private var blocked: Bool { speaker.privateMode && settings.voice.sendsText }
 
     private var pick: Binding<Pick> {
         Binding(get: {
             switch settings.voice {
-            case .system(let id): if let id, ranked.contains(where: { $0.id == id }) { .system(id) } else { .auto }
+            case .system(let id): if let id, id == VoiceRanking.mac ? hasMac : ranked.contains(where: { $0.id == id }) { .system(id) } else { .auto }
             case .elevenlabs: .elevenlabs
             case .server: .server
             }
@@ -69,7 +75,8 @@ struct SpokenRepliesSettings<M: DiveModel>: View {
                     RowDivider()
                     SettingRow("Voice", symbol: "person.wave.2.fill", tint: .mint, detail: voiceDetail) {
                         Picker("Voice", selection: pick) {
-                            Text("Automatic\(automatic.map { " (\($0.name))" } ?? "")").tag(Pick.auto)
+                            Text("Automatic\(automaticName.map { " (\($0))" } ?? "")").tag(Pick.auto)
+                            if hasMac { Text("System voice").tag(Pick.system(VoiceRanking.mac)) }
                             Divider()
                             ForEach(ranked) { Text($0.label).tag(Pick.system($0.id)) }
                             Divider()
@@ -91,7 +98,7 @@ struct SpokenRepliesSettings<M: DiveModel>: View {
                         Button(speaker.isSpeaking ? "Stop" : "Play Sample") { speaker.isSpeaking ? speaker.stop() : speaker.preview() }
                     }
                     RowDivider()
-                    SettingRow("Talk while it works", symbol: "ellipsis.bubble.fill", tint: .orange, detail: "A short line such as “On it” when a request takes longer.") {
+                    SettingRow("Talk while it works", symbol: "ellipsis.bubble.fill", tint: .orange, detail: "Says what it is doing, such as “Searching Google for whales”, when a request takes longer.") {
                         Toggle("Talk while it works", isOn: $speaker.settings.progress).toggleStyle(.switch).labelsHidden()
                     }
                     if settings.voice.kind == .system { systemExtras }
@@ -133,11 +140,17 @@ struct SpokenRepliesSettings<M: DiveModel>: View {
                 Button("Allow") { speaker.allowPersonalVoice() }
             }
         }
-        if VoiceRanking.onlyBasic(speaker.systemVoices, language: language) {
+        if usesMac {
+            RowDivider()
+            SettingRow("System voice", symbol: "waveform", tint: .orange,
+                       detail: "The voice your whole Mac speaks with. For the most natural sound, choose a Siri voice under Read & Speak > System voice.") {
+                Button("Change Voice") { NSWorkspace.shared.open(SpokenSettingsLinks.spokenContent) }
+            }
+        } else if VoiceRanking.onlyBasic(speaker.systemVoices, language: language) {
             RowDivider()
             SettingRow("Better voices", symbol: "arrow.down.circle.fill", tint: .orange,
-                       detail: "Only basic voices are installed. Premium voices are free in System Settings > Accessibility > Read & Speak > System voice > Manage Voices.") {
-                Button("Open Settings") { NSWorkspace.shared.open(SpokenSettingsLinks.spokenContent) }
+                       detail: "Basic voices sound robotic. Premium ones sound like a person and are free: Read & Speak > System voice > Manage Voices. OsmoDive then uses one by itself.") {
+                Button("Get a Voice") { NSWorkspace.shared.open(SpokenSettingsLinks.spokenContent) }
             }
         }
     }

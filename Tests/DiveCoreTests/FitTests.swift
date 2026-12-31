@@ -36,4 +36,5 @@ private func count(_ s: String) -> Int { s.split(separator: " ").filter { $0 != 
     #expect(HUDState(status: long).shown.contains("…"))
     #expect(HUDState(status: long, question: long).shown == long)
     #expect(HUDState(status: long, listening: true).shown == long)
+    #expect(HUDState(status: long, whole: true).shown == long, "what the voice reads out shows in full")
 }

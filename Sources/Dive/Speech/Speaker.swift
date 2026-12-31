@@ -75,7 +75,7 @@ import Foundation
 
     func say(_ text: String, language: String) { start(text, language: language, kind: .answer) }
 
-    /// "On it." and the like. The answer replaces it.
+    /// What it is doing, while it works. The answer replaces it.
     func sayProgress(_ text: String, language: String) { start(text, language: language, kind: .progress) }
 
     /// A short line in the speech language, in the chosen voice. Runs whatever `when` says.
@@ -114,9 +114,15 @@ import Foundation
         }
     }
 
+    /// The language of the Mac, and so of its system voice.
+    static var macLanguage: String { Locale.preferredLanguages.first ?? "en-US" }
+
     private func system(_ l: Line, voice id: String?) {
         let u = AVSpeechUtterance(string: l.text)
-        if let v = VoiceRanking.pick(id, from: systemVoices, language: l.language), let voice = AVSpeechSynthesisVoice(identifier: v.id) {
+        if VoiceRanking.usesMac(id, from: systemVoices, language: l.language, system: Self.macLanguage) {
+            // With no voice of its own, the line is spoken in the system voice. This is the only way to a Siri voice.
+            u.prefersAssistiveTechnologySettings = true
+        } else if let v = VoiceRanking.pick(id, from: systemVoices, language: l.language), let voice = AVSpeechSynthesisVoice(identifier: v.id) {
             u.voice = voice
         } else {
             u.voice = AVSpeechSynthesisVoice(language: l.language)

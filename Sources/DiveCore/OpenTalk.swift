@@ -41,8 +41,21 @@ public enum OpenTalk: Equatable, Sendable {
     }
 
     /// The owner means the thing under the pointer.
-    public static func points(_ text: String) -> Bool {
-        text.range(of: #"(?i)\b(this|that|these|those|here|there|pointing|looking at)\b"#, options: .regularExpression) != nil
+    public static func points(_ text: String, words: Spoken = .current) -> Bool {
+        let said = " " + plain(text) + " "
+        return words.points.contains { said.contains(" " + $0 + " ") } || text.range(of: #"(?i)\b(this|that|these|those|here|there|pointing|looking at)\b"#, options: .regularExpression) != nil
+    }
+
+    public enum Pace: Sendable { case faster, slower }
+    /// Said while OsmoDive scrolls slowly.
+    public static func pace(_ text: String, words: Spoken = .current) -> Pace? {
+        let k = plain(text)
+        return words.faster.contains(k) ? .faster : words.slower.contains(k) ? .slower : nil
+    }
+
+    /// The owner asks something. What is on screen now often has the answer.
+    public static func asks(_ text: String, words: Spoken = .current) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") || starts(plain(text), words.questions)
     }
 
     /// The owner is changing the work that is running, such as "no, the other one" or "stop, use Safari instead".
@@ -80,8 +93,21 @@ public enum OpenTalk: Equatable, Sendable {
         if spoken.unfinished.contains(last) { return 2.2 }
         let tail = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if tail.hasSuffix(",") || tail.hasSuffix("...") || tail.hasSuffix("\u{2026}") || tail.hasSuffix("-") { return 1.6 }
-        if needsObject.contains(last) { return 1.6 }
-        return opensApp(words) ? 0.6 : 0.8
+        // In another language the same rules look at the English twins: "abre o Safari" is whole, "procura" still needs its object.
+        let twins = spoken.code == "en" ? words : Clauses.english(words, words: spoken).map(\.key)
+        if needsObject.contains(last) || needsObject.contains(twins.last ?? "") || spoken.opens.contains(last) { return 1.6 }
+        // In these languages an app name often has "the" before it. In English that makes it a common noun: "open the maps".
+        return opensApp(words) || (spoken.code != "en" && opensApp(twins.filter { $0 != "the" })) ? 0.6 : 0.8
+    }
+
+    /// The new words go on with a sentence that a pause cut in two: "search for the best" and then "place to see whales".
+    /// `gap`: seconds between the last word before and the first word now. Only for a request that has done nothing yet, so reading both halves as one loses nothing.
+    public static func goesOn(_ text: String, after before: String, gap: Double, words: Spoken = .current) -> Bool {
+        guard gap >= 0, kind(text, words: words) == .request, !corrects(text, words: words), !follows(text, words: words) else { return false }
+        // It plainly stopped half way, so the rest may take a while.
+        if pause(after: before, words: words) >= 1 { return gap < 3 }
+        // A new command is a second request, and both can run at the same time.
+        return gap < 2.5 && !Clauses.begins(text)
     }
 
     /// An open microphone hears other people and videos, so it can refuse a risky step but never approve one.
@@ -89,6 +115,32 @@ public enum OpenTalk: Equatable, Sendable {
         words.refusals.contains(plain(text)) || kind(text, words: words) == .stop
     }
 
-    /// A spoken yes to a question, from holding right Option only. The whole answer must be one of Words.approvals.
+    /// What the owner's words mean while a question is open.
+    public enum Answer: Equatable, Sendable {
+        case yes, no
+        /// Something else for the request that asks, such as "no, the other one". It must not do the step it asked about.
+        case instead
+        /// For it, or for someone in the room. The AI decides, and the question stays open.
+        case maybe
+        case nothing
+    }
+
+    /// A no always counts. The open microphone never approves: a yes takes a click or the talk key.
+    /// `held`: the owner holds the talk key, so all words are certainly theirs and for this question.
+    public static func answer(_ text: String, held: Bool = false, after: Bool = true, nameOnly: Bool = false, words: Spoken = .current) -> Answer {
+        let named = direct(text), own = named ?? text, called = held || named != nil
+        if refuses(text, words: words) || refuses(own, words: words) { return .no }
+        if approves(own, words: words) { return held ? .yes : .nothing }
+        switch kind(own, words: words) {
+        case .stop: return .no
+        case .ignore: return held ? .no : .nothing
+        case .off: return held ? .no : .maybe
+        case .request:
+            if called || !nameOnly && after && corrects(own, words: words) { return .instead }
+            return nameOnly ? .nothing : .maybe
+        }
+    }
+
+    /// A spoken yes to a question, from holding the talk key only. The whole answer must be one of Words.approvals.
     public static func approves(_ text: String, words: Spoken = .current) -> Bool { words.approvals.contains(plain(text)) }
 }

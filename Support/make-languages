@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Makes Support/languages.npz: for each language, how much each word piece of Parakeet v3 belongs to it.
+Needs numpy. Run it only to add a language or for a new model: Support/make-languages <v3 model folder> <folder for downloads>
+Counts the pieces in public sentences from Tatoeba (CC-BY 2.0 FR, tatoeba.org). The table holds counts only, no sentence."""
+import bz2, json, os, random, sys, urllib.request
+import numpy as np
+
+# The languages of SpeechLanguage that v3 hears, with the letters they use besides a to z.
+LETTERS = dict(cs="áčďéěíňóřšťúůýž", de="äöüßé", es="áéíñóúü", fr="àâæçéèêëîïôœùûüÿ", it="àèéìíîòóùú",
+               nl="áàçéèêëíïóôöúûü", pl="ąćęłńóśźż", pt="àáâãçéêíóôõúü", sk="áäčďéíĺľňóôŕšťúýž")
+# What a language is compared with: the ones above and others the model knows.
+NAMES = dict(cs="ces", da="dan", de="deu", el="ell", en="eng", es="spa", fi="fin", fr="fra", hr="hrv", hu="hun", it="ita", nl="nld",
+             pl="pol", pt="por", ro="ron", ru="rus", sk="slk", sv="swe", uk="ukr")
+ENOUGH, NEVER = 1_500_000, -128
+
+model, folder = sys.argv[1:3]
+pieces = json.load(open(model + "/config.json"))["joint"]["vocabulary"]
+number = {piece: i for i, piece in enumerate(pieces)}
+
+def split(word, known={}):
+    if word not in known:
+        rest, out = "▁" + word, []
+        while rest:
+            size = next((k for k in range(min(len(rest), 16), 0, -1) if rest[:k] in number), 0)
+            if size: out.append(number[rest[:size]])
+            rest = rest[size or 1:]
+        known[word] = out
+    return known[word]
+
+share = {}
+for code, name in NAMES.items():
+    path = f"{folder}/{name}.bz2"
+    if not os.path.exists(path):
+        urllib.request.urlretrieve(f"https://downloads.tatoeba.org/exports/per_language/{name}/{name}_sentences.tsv.bz2", path)
+    lines = [line.split("\t")[2].strip() for line in bz2.open(path, "rt").read().split("\n") if line.count("\t") >= 2]
+    random.Random(1).shuffle(lines)
+    count, size = np.zeros(len(pieces)), 0
+    for line in lines:
+        for word in line.split():
+            for i in split(word): count[i] += 1
+        size += len(line)
+        if size > ENOUGH: break
+    share[code] = count / count.sum()
+
+rows = {}
+for code, letters in LETTERS.items():
+    ok = set("abcdefghijklmnopqrstuvwxyz" + letters)
+    others = np.max([share[c] for c in share if c != code], axis=0)
+    # 20 steps for each e-fold more or less common here than in the language that uses the piece most.
+    row = np.round(np.clip(np.log((share[code] + 2e-6) / (others + 2e-6)), -6, 3) * 20).astype(np.int8)
+    row[[any(c.isalpha() and c.lower() not in ok for c in piece) for piece in pieces]] = NEVER
+    rows[code] = row
+np.savez_compressed(os.path.join(os.path.dirname(os.path.abspath(__file__)), "languages.npz"), **rows)

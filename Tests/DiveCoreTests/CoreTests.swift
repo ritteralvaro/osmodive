@@ -515,6 +515,14 @@ private func typicalMiss(_ fit: GazeFit, turn: Double, shift: Double) -> Double 
     #expect(!Safety.keepsQuestion(.click(1), target: send, focus: nil, words: ["reply to Anna", ""]))
     #expect(!Safety.keepsQuestion(.click(1), target: Target(role: "button", label: "Archive"), focus: nil, words: ["archive it", ""]))
     #expect(!Safety.keepsQuestion(.key(["return"]), target: nil, focus: Target(role: "field", label: "To:"), words: ["write to Bob", ""]))
+    // A terminal shows its whole screen as one text area. That is not a message, so Never ask does not ask there.
+    let screen = Target(role: "textarea", label: "shell")
+    #expect(!Safety.keepsQuestion(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.Terminal", words: ["type hello in the terminal and press return", ""]))
+    #expect(Safety.check(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.Terminal") != .allow, "Ask first still asks")
+    #expect(Safety.keepsQuestion(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.MobileSMS", words: ["type hello", ""]))
+    // Chat boxes in AI apps send on Return, and a document only starts a new line.
+    #expect(Safety.keepsQuestion(.key(["return"]), target: nil, focus: screen, bundle: "com.anthropic.claudefordesktop", words: ["type hello", ""]))
+    #expect(!Safety.keepsQuestion(.key(["return"]), target: nil, focus: screen, bundle: "com.apple.Notes", words: ["type hello", ""]))
     // The question that stays shows the recipient and the start of the message.
     let ask = Safety.detailed(Safety.check(.click(1), target: send, focus: nil, bundle: "com.apple.mail"), Safety.sendDetail([(Target(role: "field", label: "To:"), "Bob"), (body, "hi")]))
     #expect(ask.inMode(asks: true) == .confirm("Click “Send”? To Bob: “hi”") && ask.inMode(asks: false) == .allow)
@@ -572,4 +580,37 @@ private func typicalMiss(_ fit: GazeFit, turn: Double, shift: Double) -> Double 
     #expect(KeyOwner.ready(owner: 30, wanted: finder, ownerIsApp: false, alone: true))
     #expect(!KeyOwner.ready(owner: nil, wanted: finder, ownerIsApp: false, alone: false))
     #expect(!KeyOwner.ready(owner: 30, wanted: finder, ownerIsApp: false, alone: false))
+}
+
+@Test func returnInADocumentOnlyStartsANewLine() {
+    let text = Target(role: "textarea", label: ""), back = Step.key(["return"]), lines = Step.type(nil, "milk\neggs")
+    for app in ["com.apple.Notes", "com.apple.TextEdit", "com.microsoft.Word"] {
+        #expect(Safety.check(back, target: nil, focus: text, bundle: app) == .allow && Safety.check(lines, target: nil, focus: text, bundle: app) == .allow, "\(app)")
+        // A field or a button in the same app can still submit something.
+        for focus in [Target(role: "field", label: "Name"), Target(role: "button", label: "Delete"), nil] {
+            #expect(Safety.check(back, target: nil, focus: focus, bundle: app) != .allow, "\(app)")
+        }
+    }
+    for app in ["com.apple.MobileSMS", "com.apple.mail", "com.apple.Safari", "com.apple.Terminal", ""] {
+        #expect(Safety.check(back, target: nil, focus: text, bundle: app) != .allow && Safety.check(lines, target: nil, focus: text, bundle: app) != .allow, "\(app)")
+    }
+}
+
+@Test func theOpenMicrophoneNeverApproves() {
+    func answer(_ t: String, name: Bool = false, l: String = "en") -> OpenTalk.Answer { OpenTalk.answer(t, nameOnly: name, words: .language(l)) }
+    for t in ["yes", "Yes.", "OsmoDive, yes", "do it", "go ahead"] { #expect(answer(t) == .nothing, "\(t)") }
+    #expect(answer("Sim.", l: "pt") == .nothing && answer("No.") == .no && answer("Stop") == .no && answer("Não", name: true, l: "pt") == .no)
+}
+
+@Test func otherWordsChangeTheRequestThatAsks() {
+    func answer(_ t: String, held: Bool = false, after: Bool = true, name: Bool = false, l: String = "en") -> OpenTalk.Answer {
+        OpenTalk.answer(t, held: held, after: after, nameOnly: name, words: .language(l))
+    }
+    #expect(answer("no, the other one") == .instead && answer("não, era para abrir o Safari", l: "pt") == .instead)
+    #expect(answer("OsmoDive, open Safari") == .instead && answer("OsmoDive, open Safari", name: true) == .instead)
+    // It may be someone else in the room, so the AI decides and the question stays.
+    #expect(answer("that is the wrong window") == .maybe && answer("você está na janela errada", l: "pt") == .maybe && answer("no, the other one", after: false) == .maybe)
+    #expect(answer("that is the wrong window", name: true) == .nothing && answer("okay") == .nothing)
+    // With the talk key held, every word is the owner's.
+    #expect(answer("that is the wrong window", held: true) == .instead && answer("Yes", held: true) == .yes && answer("no", held: true) == .no && answer("um", held: true) == .no)
 }
