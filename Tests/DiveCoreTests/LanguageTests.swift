@@ -146,3 +146,10 @@ private let cs = Spoken.language("cs"), de = Spoken.language("de"), en = Spoken.
         #expect(script.contains(model.revision), "\(model)")
     }
 }
+
+@Test func everyLanguageOfV3HasItsWordPieces() throws {
+    // Without its row in the table, Parakeet v3 would guess the language of every sentence again.
+    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Support/languages.npz")
+    let table = try Data(contentsOf: file)
+    for l in SpeechLanguage.all where l.model == .v3 { #expect(table.range(of: Data("\(l.code).npy".utf8)) != nil, "\(l.id)") }
+}

@@ -75,7 +75,7 @@ import Foundation
 
     func say(_ text: String, language: String) { start(text, language: language, kind: .answer) }
 
-    /// "On it." and the like. The answer replaces it.
+    /// What it is doing, while it works. The answer replaces it.
     func sayProgress(_ text: String, language: String) { start(text, language: language, kind: .progress) }
 
     /// A short line in the speech language, in the chosen voice. Runs whatever `when` says.

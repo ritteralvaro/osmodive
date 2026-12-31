@@ -16,7 +16,7 @@ struct Pill: View {
 extension HUDState {
     @MainActor init(_ engine: Engine) {
         self.init(status: engine.status, question: engine.question, listening: engine.listening, handsFree: engine.handsFree,
-                  running: engine.running, rows: engine.rows.map { HUDState.Line(id: $0.id, text: $0.text) }, talkKey: engine.talkKey.shortcut.shown)
+                  running: engine.running, rows: engine.rows.map { HUDState.Line(id: $0.id, text: $0.text) }, talkKey: engine.talkKey.shortcut.shown, whole: engine.status == engine.aloud)
     }
 }
 

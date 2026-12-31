@@ -259,7 +259,7 @@
 "Stop" = "Parar";
 "Play Sample" = "Reproducir muestra";
 "Talk while it works" = "Hablar mientras trabaja";
-"A short line such as “On it” when a request takes longer." = "Una frase corta, como “Voy con ello”, cuando una petición tarda más.";
+"Says what it is doing, such as “Searching Google for whales”, when a request takes longer." = "Dice lo que está haciendo, como “Voy a buscar ballenas en Google”, cuando una petición tarda más.";
 "Let OsmoDive speak in the voice you made on this Mac." = "Permite que OsmoDive hable con la voz que has creado en este Mac.";
 "Allow" = "Permitir";
 "The voice your whole Mac speaks with. For the most natural sound, choose a Siri voice under Read & Speak > System voice." = "La voz que usa todo tu Mac. Para el sonido más natural, elige una voz de Siri en Lectura y voz > Voz del sistema.";
@@ -384,6 +384,8 @@
 "Screen" = "Pantalla";
 "Look at pictures" = "Ver imágenes";
 "When a request needs it, your AI gets one picture of the window or screen." = "Cuando una petición lo necesita, tu IA recibe una imagen de la ventana o de la pantalla.";
+"Faster answers about the screen" = "Respuestas más rápidas sobre la pantalla";
+"With a question, the text of the front window goes to your AI at once. Password apps stay out." = "Con una pregunta, el texto de la ventana de delante va enseguida a tu IA. Las apps de contraseñas quedan fuera.";
 "Needs macOS 14 or later." = "Requiere macOS 14 o posterior.";
 "Allow OsmoDive under Screen & System Audio Recording, then reopen it." = "Permite OsmoDive en Grabación de pantalla y del audio del sistema y vuelve a abrirlo.";
 "Requests" = "Peticiones";

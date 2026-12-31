@@ -15,7 +15,7 @@ struct Overlay: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(state.shown)
                     .font(.system(size: 14, weight: .semibold))
-                    .lineLimit(state.phase == .question ? nil : 3)
+                    .lineLimit(state.phase == .question || state.whole ? nil : 3)
                     // Live words keep the newest end in view; anything else loses its middle, never its end.
                     .truncationMode(state.phase == .listening ? .head : .middle)
                     .fixedSize(horizontal: false, vertical: true)

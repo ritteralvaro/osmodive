@@ -4,7 +4,8 @@ import Foundation
 
 /// NVIDIA Parakeet, kept warm in a local helper process. It decides the final
 /// text of a request. Any failure returns nil and Apple's result is used instead.
-/// v2 hears English, v3 the other languages in SpeechLanguage. The model follows the chosen language.
+/// v2 hears English, v3 the other languages in SpeechLanguage. The model follows the chosen language, and v3 is told
+/// which one that is: on its own it picks a language for every sentence, and a short Portuguese one can come out in Polish.
 @MainActor final class Parakeet {
     private static let home = FileManager.default.homeDirectoryForCurrentUser.path
     /// Made by Support/setup-speech, which the app runs from its window.
@@ -20,8 +21,9 @@ import Foundation
     static func installed(_ model: SpeechLanguage.Model?) -> Bool { FileManager.default.isExecutableFile(atPath: python) && folder(model) != nil }
     /// Installed for the language OsmoDive listens in.
     static var installed: Bool { installed(SpeechLanguage.current.model) }
-    /// The model this helper runs.
-    private(set) var model = SpeechLanguage.current.model
+    /// The language this helper hears, and the model for it.
+    private(set) var language = SpeechLanguage.current
+    private var model: SpeechLanguage.Model? { language.model }
 
     private(set) var ready = false
     private let script: String?
@@ -44,7 +46,7 @@ import Foundation
         starts += 1
         let p = Process(), stdin = Pipe(), stdout = Pipe()
         p.executableURL = URL(fileURLWithPath: Self.python)
-        p.arguments = ["-I", script, folder]
+        p.arguments = ["-I", script, folder] + (model == .v3 ? [language.code] : [])
         p.environment = ["HOME": Self.home, "PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HF_HUB_OFFLINE": "1"]
         p.standardInput = stdin; p.standardOutput = stdout; p.standardError = FileHandle.nullDevice
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
@@ -68,14 +70,16 @@ import Foundation
     /// After a fresh install: start the helper without reopening the app.
     func restart() { guard process == nil else { return }; starts = 0; launch() }
 
-    /// Another language: the helper starts again with that language's model, or stays off when it has none.
-    func use(_ model: SpeechLanguage.Model?) {
-        guard model != self.model else { return }
+    /// Another language: the helper starts again for that language, or stays off when no model hears it.
+    func use(_ new: SpeechLanguage) {
+        // American and British English, or Portuguese from Brazil and Portugal, are heard the same way.
+        let same = new.code == language.code
+        language = new
+        guard !same else { return }
         giveUp()
         let old = process
         process = nil; pipe = nil; ready = false
         if old?.isRunning == true { old?.terminate() }
-        self.model = model
         starts = 0
         launch()
     }

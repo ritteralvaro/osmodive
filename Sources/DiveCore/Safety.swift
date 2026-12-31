@@ -26,8 +26,17 @@ public enum Safety {
     private static let sendNoAfter = Set(Words.sendNoAfter.map(Words.fold))
     private static let guardedApps = #"(?i)\b(terminal|iterm|warp|kitty|ghostty|alacritty|wezterm|hyper|console|script editor|automator|shortcuts|system settings|keychain access|passwords|disk utility|migration assistant)"#
 
+    /// Terminals show their whole screen as one text area, so Return in one is no message.
+    private static let terminals = #"(?i)(^com\.apple\.terminal$|iterm|warp|kitty|ghostty|alacritty|wezterm|co\.zeit\.hyper|tabby)"#
+
     /// Typed text reaches a shell in these apps, so every entry is shown and asked.
     public static func runsCode(_ bundle: String) -> Bool { bundle.isEmpty || hit(codeApps, bundle) }
+
+    /// Apps for writing a document. Return in the text only starts a new line there: nothing can be sent or submitted with it.
+    private static let documents: Set<String> = ["com.apple.Notes", "com.apple.TextEdit", "com.apple.Stickies", "com.apple.journal",
+                                                 "com.apple.Pages", "com.apple.iWork.Pages", "com.microsoft.Word", "net.shinyfrog.bear"]
+    /// The cursor is in the text of a document, not in a field such as a title, a name or a search.
+    static func inDocument(_ field: Target?, _ bundle: String) -> Bool { documents.contains(bundle) && field?.role == "textarea" }
 
     /// Characters that a question cannot show truthfully: line breaks, controls, invisible and text-direction marks.
     private static func hidden(_ c: Unicode.Scalar) -> Bool {
@@ -134,10 +143,11 @@ public enum Safety {
     }
 
     /// In Never ask mode a Send the owner did not ask for still asks, with who and what it goes to.
-    public static func keepsQuestion(_ step: Step, target: Target?, focus: Target?, words: [String]) -> Bool {
+    /// The text of a terminal or a document is no message, so Return there follows the mode. A terminal or code app gets keys only when the owner meant it (`meantCode`).
+    public static func keepsQuestion(_ step: Step, target: Target?, focus: Target?, bundle: String = "", words: [String]) -> Bool {
         let sending: Bool = switch step {
         case .click: target.map(sends) ?? false
-        case .key(let keys): keys == ["return"] && focus.map(body) == true
+        case .key(let keys): keys == ["return"] && focus.map(body) == true && !(focus?.role == "textarea" && hit(terminals, bundle)) && !inDocument(focus, bundle)
         default: false
         }
         return sending && !words.contains(where: askedToSend)
@@ -198,7 +208,7 @@ public enum Safety {
                 if text.unicodeScalars.contains(where: hidden) { return .deny("I only type one plain line at a time in this app.") }
                 return .confirm(Lines.say("Type this here? %@", text))
             }
-            if text.contains(where: \.isNewline) { return .confirm(Lines.say("Type several lines? Line breaks can send a message.")) }
+            if text.contains(where: \.isNewline), !inDocument(target ?? focus, bundle) { return .confirm(Lines.say("Type several lines? Line breaks can send a message.")) }
             return .allow
         case .key(let keys):
             let combo = (Keys.modifiers.filter(keys.contains) + keys.filter { !Keys.modifiers.contains($0) }).joined(separator: "+")
@@ -209,7 +219,7 @@ public enum Safety {
             if safeCombos.contains(combo) && !(combo == "cmd+r" && runsCode(bundle)) || keys.allSatisfy(safeKeys.contains) { return .allow }
             if combo == "return" {
                 // The role comes from the search subrole. Labels are app text and never decide.
-                if !runsCode(bundle), focus?.role == "search" { return .allow }
+                if !runsCode(bundle), focus?.role == "search" || inDocument(focus, bundle) { return .allow }
                 return .confirm(Lines.say("Press Return? It can send or submit."))
             }
             // Outside a text field a single key can be an app shortcut.
@@ -217,7 +227,7 @@ public enum Safety {
             return .confirm(Lines.say("Press %@?", combo))
         case .open(let name): return checkOpen(app: name, bundle: "", alias: nil, request: "")
         case .web(let site, let query): return checkWeb(site, query, request: "")
-        case .scroll, .glide, .notifications, .back, .take, .look, .read, .see, .windows, .window, .note, .hard, .say, .done: return .allow
+        case .scroll, .glide, .notifications, .back, .take, .look, .read, .see, .windows, .window, .note, .now, .hard, .say, .done: return .allow
         }
     }
 }

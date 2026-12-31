@@ -259,7 +259,7 @@
 "Stop" = "Stop";
 "Play Sample" = "Prehrať ukážku";
 "Talk while it works" = "Hovoriť počas práce";
-"A short line such as “On it” when a request takes longer." = "Krátka veta, napríklad “Pracujem na tom”, keď požiadavka trvá dlhšie.";
+"Says what it is doing, such as “Searching Google for whales”, when a request takes longer." = "Povie, čo práve robí, napríklad “Hľadám na Google: veľryby”, keď požiadavka trvá dlhšie.";
 "Let OsmoDive speak in the voice you made on this Mac." = "Umožni OsmoDive hovoriť hlasom, ktorý máš vytvorený na tomto Macu.";
 "Allow" = "Povoliť";
 "The voice your whole Mac speaks with. For the most natural sound, choose a Siri voice under Read & Speak > System voice." = "Hlas, ktorým hovorí celý Mac. Najprirodzenejšie znie hlas Siri. Vyberieš ho v časti Čítanie a rozprávanie > Systémový hlas.";
@@ -384,6 +384,8 @@
 "Screen" = "Obrazovka";
 "Look at pictures" = "Pozerať sa na obrázky";
 "When a request needs it, your AI gets one picture of the window or screen." = "Keď to požiadavka vyžaduje, tvoja AI dostane jeden obrázok okna alebo obrazovky.";
+"Faster answers about the screen" = "Rýchlejšie odpovede o obrazovke";
+"With a question, the text of the front window goes to your AI at once. Password apps stay out." = "Pri otázke ide text okna v popredí hneď tvojej AI. Aplikácie s heslami zostávajú bokom.";
 "Needs macOS 14 or later." = "Vyžaduje macOS 14 alebo novší.";
 "Allow OsmoDive under Screen & System Audio Recording, then reopen it." = "Povoľ OsmoDive v časti Nahrávanie obrazovky a systémového audia a potom aplikáciu otvor znova.";
 "Requests" = "Požiadavky";

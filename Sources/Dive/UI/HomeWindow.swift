@@ -376,6 +376,9 @@ private struct ActionsPage<M: DiveModel>: View {
                       detail: newEnough ? "When a request needs it, your AI gets one picture of the window or screen." : "Needs macOS 14 or later.",
                       isOn: Binding(get: { engine.pictures }, set: { engine.setPictures($0) }))
                 .disabled(!newEnough && !engine.pictures)
+            ToggleRow(title: "Faster answers about the screen", symbol: "text.viewfinder", tint: .indigo,
+                      detail: "With a question, the text of the front window goes to your AI at once. Password apps stay out.",
+                      isOn: Binding(get: { engine.screenText }, set: { engine.setScreenText($0) }))
         }
         if engine.pictures, !permissions.sees {
             Notice(text: "Allow OsmoDive under Screen & System Audio Recording, then reopen it.", button: "Open Settings") { openPrivacy("Privacy_ScreenCapture") }

@@ -442,3 +442,87 @@ private func closed(_ s: String) -> [String] { Clauses.split(s).filter(\.closed)
         #expect(Sites.inApp(said, bundle: "com.spotify.client") == nil, "\(said)")
     }
 }
+
+// MARK: other languages
+
+@Test func splitsCommandsInPortuguese() {
+    Clauses.$language.withValue("pt") {
+        let cases: [(String, [String])] = [
+            ("abre o Mail, vê a caixa de entrada, depois abre o Notas", ["abre o Mail", "vê a caixa de entrada", "abre o Notas"]),
+            ("Abre o Mail. Responde a Ana e diz que vou atrasar. Depois abre o Notas.", ["Abre o Mail", "Responde a Ana e diz que vou atrasar. Depois abre o Notas"]),
+            ("abre o Safari e vai para o YouTube", ["abre o Safari", "vai para o YouTube"]),
+            ("você pode abrir o Notas e em seguida ligar o modo escuro", ["você pode abrir o Notas", "ligar o modo escuro"]),
+            ("toca um jazz e coloca um timer de dez minutos", ["toca um jazz e coloca um timer de dez minutos"]),
+            ("abre o Spotify, toca Legião Urbana", ["abre o Spotify", "toca Legião Urbana"]),
+            ("fecha essa janela e abre o Finder", ["fecha essa janela", "abre o Finder"]),
+            ("manda uma mensagem para a Ana e também abre o calendário", ["manda uma mensagem para a Ana", "abre o calendário"]),
+            ("me mostra as fotos, aí abre o Mail", ["me mostra as fotos", "abre o Mail"]),
+            ("oi, abre o Mail, daí confere a agenda", ["oi, abre o Mail", "confere a agenda"]),
+        ]
+        for (said, want) in cases { #expect(parts(said) == want, "\(said)") }
+        // Names, titles, search words and messages stay whole.
+        for said in ["procura Tom e Jerry", "toca Sandy e Junior", "pesquisa preço de compra e venda", "avisa a Ana que eu ligo depois", "cria uma pasta chamada fotos e vídeos",
+                     "manda para o Pedro que estou atrasado e abre a porta", "me lembra de ligar para a mãe e comprar leite", "escreve uma nota dizendo abre a porta e toca música",
+                     "abre a conta do cliente e a nota", "abre o Mail e", "abre o Notas e escreve uma lista de compras"] {
+            #expect(parts(said).count == 1, "\(said): \(parts(said))")
+        }
+    }
+}
+
+@Test func instantPortugueseStartsEarlyAndHoldsOnACorrection() {
+    Clauses.$language.withValue("pt") {
+        var t = Clauses.Tracker()
+        #expect(t.feed("abre o Mail, vê", paused: false).isEmpty)
+        let first = t.feed("abre o Mail, vê a caixa", paused: false)
+        #expect(first.map(\.text) == ["abre o Mail"])
+        first.forEach { t.start($0) }
+        _ = t.feed("abre o Mail, vê a caixa de entrada, depois abre o", paused: false)
+        let second = t.feed("abre o Mail, vê a caixa de entrada, depois abre o Notas", paused: false)
+        #expect(second.map(\.text) == ["vê a caixa de entrada"])
+        second.forEach { t.start($0) }
+        _ = t.feed("abre o Mail, vê a caixa de entrada, depois abre o Notas. Não, espera", paused: false)
+        #expect(t.held)
+
+        for said in ["fecha essa janela", "pausa", "desce mais um pouco", "copia isso", "salva"] { #expect(Clauses.split(said, paused: true).last?.closer == .pause, "\(said)") }
+        // A breath is not the end of these.
+        for said in ["procura rock", "responde a Ana e diz que", "coloca um timer de 10", "clica no azul", "vai para", "liga o", "fecha", "manda"] {
+            #expect(Clauses.split(said, paused: true).last?.closer == nil, "\(said)")
+        }
+        for said in ["abre o Mail, para", "abre o Mail. Na verdade, o Notas", "abre o Mail, não, o Notas"] {
+            let held = Clauses.split(said, paused: true).contains { $0.corrects }
+            #expect(held, "\(said)")
+        }
+        // Numbers as words and as digits are one command, and so are small differences in the words.
+        #expect(Clauses.key("coloca um timer de dez minutos") == Clauses.key("coloca um timer de 10 minutos"))
+        #expect(Clauses.near("abre o Notas", "abrir Notas") && !Clauses.near("abre o Notas", "abre o Mail"))
+        #expect(Clauses.tasks("manda uma mensagem para a Ana e também abre o calendário") == ["manda uma mensagem para a Ana", "abre o calendário"])
+        #expect(Clauses.tasks("acha a fatura e manda para a Ana") == nil)
+        let e = Clauses.ending(started: [("abre o mail", true)], said: "abre o Mail, depois abre o Notas")
+        #expect(e.kept == [0] && e.rest == "abre o Notas" && e.mismatch.isEmpty)
+    }
+}
+
+@Test func everyLanguageDividesARequest() {
+    for (code, said, want) in [
+        ("es", "abre Mail, revisa la bandeja de entrada, luego abre Notas", ["abre Mail", "revisa la bandeja de entrada", "abre Notas"]),
+        ("fr", "ouvre Mail, regarde la boîte de réception, puis ouvre Notes", ["ouvre Mail", "regarde la boîte de réception", "ouvre Notes"]),
+        ("it", "apri Mail, controlla la posta in arrivo, poi apri Note", ["apri Mail", "controlla la posta in arrivo", "apri Note"]),
+        ("de", "öffne Mail, prüfe den Posteingang, dann öffne Notizen", ["öffne Mail", "prüfe den Posteingang", "öffne Notizen"]),
+        ("nl", "open Mail, bekijk de inbox, daarna open Notities", ["open Mail", "bekijk de inbox", "open Notities"]),
+        ("cs", "otevři Mail, zkontroluj doručenou poštu, potom otevři Poznámky", ["otevři Mail", "zkontroluj doručenou poštu", "otevři Poznámky"]),
+        ("sk", "otvor Mail, skontroluj doručenú poštu, potom otvor Poznámky", ["otvor Mail", "skontroluj doručenú poštu", "otvor Poznámky"]),
+        ("pl", "otwórz Mail, sprawdź skrzynkę odbiorczą, potem otwórz Notatki", ["otwórz Mail", "sprawdź skrzynkę odbiorczą", "otwórz Notatki"]),
+    ] {
+        Clauses.$language.withValue(code) { #expect(parts(said) == want, "\(code): \(parts(said))") }
+        // English apps and English words work in every language, as before.
+        Clauses.$language.withValue(code) { #expect(parts("open Safari, search for whales") == ["open Safari", "search for whales"], "\(code)") }
+    }
+}
+
+@Test func pausesInPortuguese() {
+    let pt = Spoken.language("pt")
+    #expect(OpenTalk.pause(after: "abre o Safari", words: pt) == 0.6 && OpenTalk.pause(after: "open Safari", words: pt) == 0.6)
+    #expect(OpenTalk.pause(after: "abre o Safari e procura", words: pt) > 1)
+    #expect(OpenTalk.pause(after: "fecha essa janela", words: pt) == 0.8)
+    #expect(Live.opens("abre o Mail procura a fatura", words: pt) == [Live.Lead("mail", closed: true)])
+}

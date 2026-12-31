@@ -141,7 +141,7 @@ public enum Words {
     /// Spoken lists by language. English is the exact list OsmoDive always had; another language adds to it.
     typealias ByLanguage = [String: [String]]
 
-    /// A whole answer that says yes to a question. Only holding right Option answers, never the open microphone.
+    /// A whole answer that says yes to a question. Only holding the talk key answers, never the open microphone.
     static let approvals: ByLanguage = [
         "en": ["yes", "yes please", "yeah", "yep", "do it", "go ahead", "confirm"],
         "cs": ["ano", "ano prosím", "udělej to", "potvrdit", "potvrzuji", "potvrzuju"],
@@ -240,13 +240,32 @@ public enum Words {
         "cs": ["a", "i", "pak", "potom", "na", "v", "ve", "s", "se", "z", "ze", "k", "ke", "o", "u", "pro", "při", "nebo", "ale", "že",
                "který", "která", "jako", "můj", "moje"],
         "sk": ["a", "aj", "potom", "na", "v", "vo", "s", "so", "z", "zo", "k", "ku", "pre", "alebo", "ale", "že", "ktorý", "môj"],
-        "de": ["und", "dann", "der", "die", "das", "ein", "eine", "zu", "für", "mit", "auf", "oder", "aber", "mein", "meine", "in", "an"],
+        "de": ["und", "dann", "der", "die", "das", "ein", "eine", "zu", "für", "mit", "auf", "oder", "aber", "mein", "meine", "in", "an",
+               "im", "am", "zum", "zur", "von", "vom", "bei", "den", "dem", "des", "einen", "einem", "einer", "dass", "weil", "wenn"],
         "pl": ["i", "a", "w", "z", "na", "dla", "oraz", "lub", "ale", "że", "mój"],
-        "fr": ["et", "puis", "le", "la", "les", "un", "une", "de", "du", "des", "à", "pour", "avec", "dans", "sur", "ou", "mais", "mon", "ma"],
-        "es": ["y", "luego", "el", "la", "los", "las", "un", "una", "de", "del", "para", "con", "en", "pero", "mi", "o"],
-        "it": ["e", "poi", "il", "la", "lo", "un", "una", "di", "per", "con", "in", "su", "o", "ma", "mio"],
-        "pt": ["e", "depois", "o", "a", "os", "as", "um", "uma", "de", "para", "com", "em", "ou", "mas", "meu"],
+        "fr": ["et", "puis", "le", "la", "les", "un", "une", "de", "du", "des", "à", "pour", "avec", "dans", "sur", "ou", "mais", "mon", "ma",
+               "au", "aux", "que", "qui", "par", "sans", "ce", "cette", "mes", "parce", "quand"],
+        "es": ["y", "luego", "el", "la", "los", "las", "un", "una", "de", "del", "para", "con", "en", "pero", "mi", "o",
+               "al", "que", "por", "sin", "sobre", "su", "sus", "mis", "porque", "cuando"],
+        "it": ["e", "poi", "il", "la", "lo", "un", "una", "di", "per", "con", "in", "su", "o", "ma", "mio",
+               "i", "gli", "del", "della", "dei", "delle", "al", "alla", "nel", "nella", "sul", "sulla", "dal", "dalla", "da", "che", "mia", "se", "perché", "quando"],
+        "pt": ["e", "depois", "o", "a", "os", "as", "um", "uma", "de", "para", "com", "em", "ou", "mas", "meu",
+               "do", "da", "dos", "das", "no", "na", "nos", "nas", "ao", "à", "num", "numa", "que", "por", "pelo", "pela", "pra", "pro", "se", "porque", "quando",
+               "sem", "sobre", "entre", "minha", "meus", "minhas", "seu", "sua", "tipo"],
         "nl": ["en", "dan", "de", "het", "een", "naar", "voor", "met", "op", "of", "maar", "mijn"],
+    ]
+    /// A sentence that starts with one of these asks something, so the answer is often on screen already. A question mark says the same in every language.
+    static let questions: ByLanguage = [
+        "en": ["what", "what s", "which", "who", "whose", "when", "where", "how", "why", "is there", "are there", "tell me", "read", "summarize", "sum up"],
+        "cs": ["co", "který", "která", "které", "kdo", "kdy", "kde", "kolik", "jak", "proč", "řekni mi", "přečti", "shrň"],
+        "sk": ["čo", "ktorý", "ktorá", "ktoré", "kto", "kedy", "kde", "koľko", "ako", "prečo", "povedz mi", "prečítaj", "zhrň"],
+        "de": ["was", "welche", "welcher", "welches", "wer", "wann", "wo", "wie", "warum", "gibt es", "sag mir", "lies", "fass zusammen"],
+        "pl": ["co", "który", "która", "które", "kto", "kiedy", "gdzie", "ile", "jak", "dlaczego", "powiedz mi", "przeczytaj", "podsumuj"],
+        "fr": ["que", "quoi", "quel", "quelle", "quels", "quelles", "qui", "quand", "où", "combien", "comment", "pourquoi", "qu est ce", "est ce que", "dis moi", "lis", "résume"],
+        "es": ["qué", "cuál", "cuáles", "quién", "cuándo", "dónde", "cuánto", "cuánta", "cuántos", "cuántas", "cómo", "por qué", "dime", "lee", "resume"],
+        "it": ["che", "cosa", "quale", "quali", "chi", "quando", "dove", "quanto", "quanta", "quanti", "quante", "come", "perché", "dimmi", "leggi", "riassumi"],
+        "pt": ["o que", "que", "qual", "quais", "quem", "quando", "onde", "cadê", "quanto", "quanta", "quantos", "quantas", "como", "por que", "me diz", "me fala", "me conta", "lê", "leia", "me lê", "resume", "resuma", "me resume"],
+        "nl": ["wat", "welke", "wie", "wanneer", "waar", "hoeveel", "hoe", "waarom", "is er", "zijn er", "vertel me", "lees", "vat samen"],
     ]
     /// Words that open an app at the start of a sentence, for Live.
     static let openVerbs: ByLanguage = [
@@ -306,19 +325,22 @@ public enum Words {
 
 /// What the owner may say, in English and one more language: the language picked under Listening.
 public struct Spoken: Sendable {
-    let approvals, refusals, stops, offs, fillers, corrections, follows, unfinished, opens, joins, articles, points, faster, slower: Set<String>
+    /// The two-letter language code.
+    let code: String
+    let approvals, refusals, stops, offs, fillers, corrections, follows, unfinished, questions, opens, joins, articles, points, faster, slower: Set<String>
     /// Other names for System Settings.
     public let settings: Set<String>
     /// "App", when it stands before the name: "abre o app Notas".
     let app: String?
 
     init(_ code: String) {
+        self.code = code
         func words(_ list: Words.ByLanguage) -> Set<String> {
             Words.set((list["en"] ?? []) + (code == "en" ? [] : list[code] ?? []))
         }
         approvals = words(Words.approvals); refusals = words(Words.refusals); stops = words(Words.stops); offs = words(Words.offs)
         fillers = words(Words.fillers); corrections = words(Words.corrections); follows = words(Words.follows)
-        unfinished = words(Words.unfinished); opens = words(Words.openVerbs); joins = words(Words.joins); articles = words(Words.articles)
+        unfinished = words(Words.unfinished); questions = words(Words.questions); opens = words(Words.openVerbs); joins = words(Words.joins); articles = words(Words.articles)
         points = words(Words.points); faster = words(Words.faster); slower = words(Words.slower); settings = words(Words.settings); app = Commands.all[code]?.app
     }
 
